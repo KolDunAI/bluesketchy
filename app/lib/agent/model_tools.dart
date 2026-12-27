@@ -1118,7 +1118,8 @@ class ModelTools {
         'options': {
           'type': 'object',
           'description':
-              'method tone|local|lines|subject (фото), threshold 0..1 или -1 (подобрать), invert, smooth, width мм, '
+              'method tone|local|lines|subject|shadow (фото; shadow — портрет крупными пятнами для ламп и трафаретов), '
+              'detail мм — не тоньше (для shadow), threshold 0..1 или -1 (подобрать), invert, smooth, width мм, '
               'tolerance мм, speck мм, part all|outer|inner, frame {margin,corner,shape rect|round} — пластина с вырезом, '
               'toggles [[x,y]] — включить/выключить области, bridges {auto,per_piece 1|2,width,list [[x1,y1,x2,y2]]}, '
               'x, y, angle — место в чертеже. Координаты мм от центра картинки, Y вверх.',

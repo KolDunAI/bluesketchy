@@ -27,6 +27,8 @@ const kModelGuide = r'''
 insert_picture: фото или SVG становится контурами чертежа. Силуэт целиком — part "outer", только детали внутри —
 "inner", трафарет — frame (пластина с вырезом). Если pieces > 1, включи bridges {"auto": true, "width": 1.5}, иначе
 деталь распадётся. Дальше extrude с "profiles": [profile из ответа]. as_reference — фото на плоскости как образец.
+Фото для тени на стене: method "shadow", detail — самая тонкая линия на стене (мм), bridges {"auto": true} — тёмные куски
+соединяются по самым тёмным местам фото; с "invert": true области — это свет, для shadow_cut с "area": "light".
 
 ## Операции (add_feature type → params). Не переданные поля = по умолчанию.
 - sketch {"plane": ref}  (лучше create_sketch)

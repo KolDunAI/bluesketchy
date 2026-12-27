@@ -98,6 +98,7 @@ Status Options::fromJson(const json& j, Options* o) {
     o->smooth = std::clamp(num(j, "smooth", o->smooth), 0.0, 20.0);
     o->strokes = j.value("strokes", o->strokes);
     o->width = num(j, "width", o->width);
+    o->detail = std::max(0.0, num(j, "detail", o->detail));
     o->tolerance = num(j, "tolerance", o->tolerance);
     o->speck = std::max(0.0, num(j, "speck", o->speck));
     o->maxEdges = std::clamp((int)num(j, "max_edges", o->maxEdges), 10, 20000);
@@ -128,7 +129,7 @@ Status Options::fromJson(const json& j, Options* o) {
   auto one = [](const std::string& s, std::initializer_list<const char*> v) {
     return std::any_of(v.begin(), v.end(), [&](const char* x) { return s == x; });
   };
-  if (!one(o->method, {"tone", "local", "lines", "subject"}) || !one(o->part, {"all", "outer", "inner"}) ||
+  if (!one(o->method, {"tone", "local", "lines", "subject", "shadow"}) || !one(o->part, {"all", "outer", "inner"}) ||
       !one(o->strokes, {"auto", "width", "center"}))
     return Status::Err(BS_ERR_INVALID_ARG, "Настройки картинки: неизвестное значение");
   if (!(o->width >= 0.1 && o->width <= 1e5)) return Status::Err(BS_ERR_INVALID_ARG, "Ширина картинки: от 0,1 мм до 100 м");
@@ -294,7 +295,8 @@ Image::Ink Image::svgInk(const Options& o) const {
 
 Image::Ink Image::inkOf(const Options& o) const {
   char key[256];
-  std::snprintf(key, sizeof key, "%s %.6g %d %.6g %s", o.method.c_str(), o.threshold, (int)o.invert, o.smooth, o.strokes.c_str());
+  std::snprintf(key, sizeof key, "%s %.6g %d %.6g %s %.6g %d", o.method.c_str(), o.threshold, (int)o.invert, o.smooth, o.strokes.c_str(),
+                o.method == "shadow" ? o.detail / o.width : 0.0, o.method == "shadow" && o.autoBridges);
   std::lock_guard<std::mutex> l(mu_);
   for (auto& c : cache_)
     if (c.key == key) return c;
@@ -624,6 +626,7 @@ Status Image::trace(const Options& o, Result* out) const {
     if (bridging) break;
     if (out->edges <= o.maxEdges || attempt >= 12) {
       if (!o.autoBridges || out->pieces < 2) break;
+      if (!vector_ && o.method == "shadow" && o.invert && !o.frame) break;  // openings: the dark is joined already
       bridging = true;
       continue;
     }

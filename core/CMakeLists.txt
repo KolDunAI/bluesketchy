@@ -68,7 +68,7 @@ add_library(bs_sketch STATIC
   src/sketch/solver.cpp src/sketch/follow.cpp src/sketch/edit.cpp src/sketch/curves.cpp
   src/sketch/profiles.cpp
   src/sketch/snap.cpp src/sketch/externals.cpp src/sketch/pictures.cpp
-  src/image/raster.cpp src/image/svg.cpp src/image/fit.cpp src/image/trace.cpp
+  src/image/raster.cpp src/image/portrait.cpp src/image/svg.cpp src/image/fit.cpp src/image/trace.cpp
   third_party/clipper/clipper.cpp)
 target_include_directories(bs_sketch PUBLIC src include third_party)
 target_compile_definitions(bs_sketch PUBLIC EIGEN_NO_DEBUG)

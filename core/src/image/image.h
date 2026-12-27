@@ -39,10 +39,11 @@ struct Bridge {
 
 struct Options {
   // Reading the picture.
-  std::string method = "tone";  // tone | local | lines | subject (photos only)
+  std::string method = "tone";  // tone | local | lines | subject | shadow (photos only)
   double threshold = -1;        // 0..1, < 0: chosen from the picture
   bool invert = false;
   double smooth = 1;            // blur, picture pixels (at 1000 px on the long side)
+  double detail = 0;            // shadow: thinnest line and gap, mm; 0: 1.1 % of the width
   std::string strokes = "auto"; // SVG lines: width (as drawn) | center (their middle) | auto
   // Size and precision, mm.
   double width = 100;           // of the whole picture

@@ -13,6 +13,7 @@ import 'package:bluesketch/agent/model_tools.dart';
 import 'package:bluesketch/core/core_api.dart';
 import 'package:bluesketch/core/ffi_core.dart';
 import 'package:bluesketch/editor/editor_screen.dart';
+import 'package:bluesketch/editor/value_field.dart';
 import 'package:bluesketch/picture/picture_dialog.dart';
 import 'package:bluesketch/picture/picture_file.dart';
 import 'package:bluesketch/state/app_settings.dart';
@@ -205,6 +206,31 @@ void main() {
     expect(c.commitOperation(), isTrue);
     await settle(t, c);
     expect(c.scene!.bodies, hasLength(1));
+    c.dispose();
+  }, skip: skip);
+
+  testWidgets('режим «Тень»: выбирается, толщина доходит до ядра и сохраняется', (t) async {
+    final c = await open(t, const Size(1280, 800));
+    final f = await file(t, 'ring.png', ringPng());
+    bool? done;
+    unawaited(importPicture(t.element(find.byType(EditorScreen)), c, 0, file: f).then((v) => done = v));
+    await until(t, () => ready(t));
+    expect(find.text('Не тоньше, мм'), findsNothing);
+    await t.ensureVisible(find.text('Тень'));
+    await t.tap(find.text('Тень'));
+    await until(t, () => ready(t));
+    final field = find.ancestor(of: find.text('Не тоньше, мм'), matching: find.byType(ValueField));
+    expect(field, findsOneWidget);
+    await t.enterText(find.descendant(of: field, matching: find.byType(EditableText)), '2');
+    await until(t, () => ready(t));
+    await shot(t, '1-shadow');
+    await tap(t, 'picture.insert');
+    await until(t, () => done != null);
+    expect(done, isTrue);
+    final o = c.sketchPictures.single.options;
+    expect(o['method'], 'shadow');
+    expect(o['detail'], 2);
+    expect(PictureSettings.from(o).toJson()['detail'], 2);
     c.dispose();
   }, skip: skip);
 

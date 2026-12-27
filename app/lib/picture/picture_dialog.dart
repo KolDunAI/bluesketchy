@@ -116,6 +116,9 @@ class PictureSettings {
   double? threshold;
   bool invert = false;
   double smooth = 1;
+
+  /// Режим «Тень»: тоньше этого линий и щелей нет, мм; 0 — подобрать.
+  double detail = 0;
   String strokes = 'auto';
   double width = 100, tolerance = 0.05, speck = 0.6;
   String part = 'all';
@@ -131,7 +134,7 @@ class PictureSettings {
   Map<String, Object?> rest = {};
 
   static const _own = {
-    'method', 'threshold', 'invert', 'smooth', 'strokes', 'width', //
+    'method', 'threshold', 'invert', 'smooth', 'detail', 'strokes', 'width', //
     'tolerance', 'speck', 'part', 'frame', 'toggles', 'bridges',
   };
 
@@ -143,6 +146,7 @@ class PictureSettings {
     s.threshold = t < 0 ? null : t;
     s.invert = j['invert'] == true;
     s.smooth = n(j, 'smooth', s.smooth);
+    s.detail = n(j, 'detail', s.detail);
     s.strokes = '${j['strokes'] ?? s.strokes}';
     s.width = n(j, 'width', s.width);
     s.tolerance = n(j, 'tolerance', s.tolerance);
@@ -181,6 +185,7 @@ class PictureSettings {
     'threshold': threshold ?? -1.0,
     'invert': invert,
     'smooth': smooth,
+    if (detail > 0) 'detail': detail,
     'strokes': strokes,
     'width': width,
     'tolerance': tolerance,
@@ -246,6 +251,7 @@ class _PictureDialogState extends State<PictureDialog> {
 
   late final _width = TextEditingController(text: _fmt(s.width));
   late final _tol = TextEditingController(text: _fmt(s.tolerance));
+  late final _detail = TextEditingController(text: _fmt(s.detail));
   late final _speck = TextEditingController(text: _fmt(s.speck));
   late final _margin = TextEditingController(text: _fmt(s.margin));
   late final _corner = TextEditingController(text: _fmt(s.corner));
@@ -295,7 +301,7 @@ class _PictureDialogState extends State<PictureDialog> {
     _wait?.cancel();
     if (!_given) _pic?.close();
     _photo?.dispose();
-    for (final t in [_width, _tol, _speck, _margin, _corner, _bridge]) {
+    for (final t in [_width, _tol, _detail, _speck, _margin, _corner, _bridge]) {
       t.dispose();
     }
     super.dispose();
@@ -601,6 +607,7 @@ class _PictureDialogState extends State<PictureDialog> {
           ('local', 'Рисунок'),
           ('lines', 'Линии'),
           ('subject', 'Предмет'),
+          ('shadow', 'Тень'),
         ], (v) {
           s.method = v;
           s.threshold = null;
@@ -610,6 +617,8 @@ class _PictureDialogState extends State<PictureDialog> {
           'tone' => 'Тёмное становится деталью: силуэты, портреты, логотипы.',
           'local' => 'Каждое место сравнивается с соседним: рисунки и текст при неровном свете.',
           'lines' => 'Обводятся границы предметов.',
+          'shadow' => 'Портрет крупными тёмными пятнами: фон светлый, светлые части обведены, мелочь убрана. '
+              'Для ламп, трафаретов и теней.',
           _ => 'Силуэт предмета на ровном фоне.',
         }),
         Row(
@@ -642,6 +651,11 @@ class _PictureDialogState extends State<PictureDialog> {
             ),
           ],
         ),
+        if (s.method == 'shadow')
+          pair(
+            field(_detail, 'Не тоньше, мм', (v) => s.detail = v),
+            Text('0 — подобрать самой', style: TextStyle(color: muted)),
+          ),
       ] else ...[
         label('Линии рисунка'),
         chips(s.strokes, const [

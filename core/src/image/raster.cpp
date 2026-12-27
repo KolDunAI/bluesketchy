@@ -4,15 +4,10 @@
 #include <queue>
 
 #include "image/image.h"
+#include "image/raster_util.h"
 
 namespace bs::img {
 
-namespace {
-constexpr int kMaxSide = 1600;
-
-using Field = std::vector<float>;
-
-// Gaussian blur as three box blurs, edges repeated.
 void blur(Field& f, int w, int h, double sigma) {
   if (sigma < 0.3) return;
   const int rad = std::max(1, (int)std::lround(std::sqrt(4 * sigma * sigma + 1) / 2 - 0.5));
@@ -66,6 +61,9 @@ double otsu(const Field& f) {
   }
   return ((lo + hi) / 2.0 + 0.5) / 255;
 }
+
+namespace {
+constexpr int kMaxSide = 1600;
 
 // 1 where the picture differs from the background seen along its border.
 Field subjectMask(const Raster& r, double threshold) {
@@ -260,7 +258,9 @@ std::vector<Polyline> rasterInk(const Raster& r, const Options& o, double minAre
   const double side = std::max(w, h), sigma = std::max(0.0, o.smooth) * std::max(r.hard ? 1.5 : 1.0, side / 1000);
   double t = o.threshold;
   Field f;
-  if (o.method == "subject") {
+  if (o.method == "shadow") {
+    f = shadowField(r, o, &t);
+  } else if (o.method == "subject") {
     if (t < 0) t = 0.25;
     f = subjectMask(r, t);
     blur(f, w, h, std::max(sigma, 0.7));

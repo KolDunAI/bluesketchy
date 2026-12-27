@@ -327,3 +327,72 @@ TEST_CASE("picture: a photo on a plane") {
   CHECK(stored().empty());
   bs_doc_close(d);
 }
+
+namespace {
+// A pale "hand" and a dark "head" with a pale face on a background that goes from yellow to orange.
+// Eyes and a mouth stand free in the face; between the arm and the head there is background again.
+std::vector<uint8_t> portrait(int n) {
+  std::vector<uint8_t> px((size_t)n * n * 4, 255);
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n; ++x) {
+      const double u = (x + 0.5) / n, v = (y + 0.5) / n;
+      double c[3] = {240, 205 - 60 * v, 100};
+      auto set = [&](double r, double g, double b) { c[0] = r, c[1] = g, c[2] = b; };
+      auto in = [&](double cx, double cy, double rx, double ry) { return std::pow((u - cx) / rx, 2) + std::pow((v - cy) / ry, 2) < 1; };
+      if (v > 0.8) set(40, 50, 80);
+      if (in(0.4, 0.45, 0.28, 0.33)) set(60, 40, 25);
+      if (in(0.4, 0.5, 0.18, 0.22)) set(235, 190, 160);
+      if (in(0.33, 0.45, 0.04, 0.025) || in(0.47, 0.45, 0.04, 0.025) || in(0.4, 0.62, 0.07, 0.02)) set(50, 30, 30);
+      if (std::abs(u - 0.85) < 0.06 && v > 0.35) set(235, 215, 200);
+      for (int k = 0; k < 3; ++k) px[((size_t)y * n + x) * 4 + k] = (uint8_t)c[k];
+    }
+  return px;
+}
+bool darkAt(const img::Result& r, double x, double y) {
+  bool in = false;
+  for (auto& c : r.contours) {
+    const auto p = img::tessellate(c.segs, 0.05);
+    for (size_t i = 0, j = p.size() - 1; i < p.size(); j = i++)
+      if ((p[i][1] > y) != (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) in = !in;
+  }
+  return in;
+}
+}  // namespace
+
+TEST_CASE("picture: a portrait for a shadow") {
+  const int n = 500;
+  const auto px = portrait(n);
+  std::shared_ptr<img::Image> im;
+  REQUIRE(img::Image::fromRgba(n, n, px.data(), &im).ok());
+  auto run = [&](json o) {
+    o["method"] = "shadow", o["width"] = 100;
+    img::Options opt;
+    REQUIRE(img::Options::fromJson(o, &opt).ok());
+    img::Result r;
+    REQUIRE(im->trace(opt, &r).ok());
+    return r;
+  };
+  auto at = [](const img::Result& r, double u, double v) { return darkAt(r, u * 100 - 50, 50 - v * 100); };
+  const auto r = run({{"detail", 2}});
+  CHECK_FALSE(at(r, 0.05, 0.05));  // the background is light at both ends of its gradient
+  CHECK_FALSE(at(r, 0.05, 0.78));
+  CHECK_FALSE(at(r, 0.74, 0.6));
+  CHECK(at(r, 0.4, 0.2));          // hair, clothes, eyes
+  CHECK(at(r, 0.4, 0.9));
+  CHECK(at(r, 0.33, 0.45));
+  CHECK_FALSE(at(r, 0.4, 0.53));   // face
+  CHECK_FALSE(at(r, 0.85, 0.6));   // the arm is light inside its outline
+  CHECK(at(r, 0.80, 0.6));
+  CHECK(r.pieces > 1);
+
+  const auto one = run({{"detail", 2}, {"bridges", {{"auto", true}, {"width", 2}}}});
+  CHECK(one.pieces == 1);
+  CHECK(at(one, 0.4, 0.62));       // the mouth stays
+
+  // Inverted: the light parts, and nothing dark floats in them.
+  const auto light = run({{"detail", 2}, {"invert", true}, {"bridges", {{"auto", true}}}});
+  CHECK(at(light, 0.4, 0.53));
+  CHECK_FALSE(at(light, 0.4, 0.2));
+  CHECK(light.bridges.empty());
+  CHECK(at(light, 0.05, 0.05));
+}
