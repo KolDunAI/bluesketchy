@@ -39,7 +39,8 @@ int64_t add(bs_doc* d, const char* type, const json& p) {
 json feature(bs_doc* d, int64_t id) {
   char* p;
   REQUIRE(bs_doc_timeline_json(d, &p) == BS_OK);
-  for (auto& f : take(p)["features"])
+  json t = take(p);
+  for (auto& f : t["features"])
     if (f["id"] == id) return f;
   return nullptr;
 }
@@ -115,6 +116,7 @@ TEST_CASE("light: a feature with parameters, not a body") {
   settle(d);
   CHECK(std::abs(lights(d)[0]["direction"][2].get<double>()) < 1e-9);
   REQUIRE(bs_feature_set_visible(d, l, 0) == BS_OK);
+  settle(d);
   CHECK(lights(d).empty());
   REQUIRE(bs_doc_undo(d) == BS_OK);
   settle(d);
@@ -267,7 +269,8 @@ TEST_CASE("light: saved, reopened with the geometry cache, later features kept")
   // The cup shades the table around the candle; the box throws a long shadow.
   Shadow s(d, {{"rect", {-200, -200, 200, 200}}, {"pixels", 400}, {"samples", 200}});
   CHECK(s.shade(-22, 0) == 1);
-  CHECK(s.shade(-150, 0) < 0.05);
+  // The rim hides the lowest 2.6 mm of the 12 mm flame from there.
+  CHECK(s.shade(-150, 0) == doctest::Approx(2.6 / 12).epsilon(0.2));
   CHECK(s.shade(120, 0) > 0.9);
   REQUIRE(bs_doc_save(d, path.c_str()) == BS_OK);
   bs_doc_close(d);
