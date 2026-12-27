@@ -30,7 +30,7 @@ class SavedChat {
   /// Имя файла без расширения.
   final String id;
 
-  /// Ключ проекта, в котором шёл разговор, и его название на тот момент.
+  /// Ключ проекта, в котором шёл разговор (пусто — вне проекта), и его название на тот момент.
   final String project;
   String projectTitle;
 
@@ -328,8 +328,8 @@ int userTurns(List<AgentItem> items) => items.where((i) => i is MessageItem && i
 
 /// Пояснение, с которым разговор переходит к агенту в другом проекте.
 String movedNote(SavedChat from) =>
-    'Разговор начат в другом проекте${from.projectTitle.isEmpty ? '' : ' («${from.projectTitle}»)'}. '
-    'Номера, названия и результаты действий из него относятся к тому проекту: в открытом сейчас проверяй их заново.';
+    '${from.project.isEmpty ? 'Разговор начат в списке проектов' : 'Разговор начат в другом проекте${from.projectTitle.isEmpty ? '' : ' («${from.projectTitle}»)'}'}. '
+    'Номера, названия и результаты действий из него относятся к ${from.project.isEmpty ? 'тогдашнему' : 'тому'} проекту: в открытом сейчас проверяй их заново.';
 
 /// Запись разговора текстом: её получает агент, который сам его не помнит.
 String transcriptOf(List<AgentItem> items, String Function(ToolItem t) titleOf, {int max = 60000}) {

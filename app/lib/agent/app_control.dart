@@ -19,6 +19,9 @@ abstract class AppControlHost {
   Future<List<Map<String, Object?>>> listProjects();
   Map<String, Object?>? currentProject();
 
+  /// Картинка проекта из библиотеки (PNG); null — её ещё нет.
+  Future<List<int>?> projectPreview(String nameOrPath);
+
   /// Имя или путь проекта из библиотеки либо внешний .bsk (копируется в неё).
   Future<void> openProject(String nameOrPath);
   Future<void> newProject(String name);
@@ -29,9 +32,22 @@ abstract class AppControlHost {
 List<McpTool> appTools(AppControlHost h) => [
   McpTool(
     'list_projects',
-    'Проекты в библиотеке BlueSketch и открытый сейчас проект.',
+    'Проекты в библиотеке BlueSketch (свежие первыми) и открытый сейчас проект.',
     const {},
     (_) async => McpResult({'open': h.currentProject(), 'projects': await h.listProjects()}),
+    readOnly: true,
+  ),
+  McpTool(
+    'project_preview',
+    'Картинка проекта из списка, не открывая его: помогает найти нужный, когда по названию не понять.',
+    const {
+      'project': {'type': 'string', 'description': 'имя или путь из list_projects'},
+    },
+    (a) async {
+      final png = await h.projectPreview('${a['project']}');
+      return png == null ? const McpResult('У проекта ещё нет картинки') : McpResult('${a['project']}', images: [png]);
+    },
+    required: const ['project'],
     readOnly: true,
   ),
   McpTool(

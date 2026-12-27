@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -76,7 +77,8 @@ class _AgentPanelState extends State<AgentPanel> {
     super.didUpdateWidget(old);
     if (widget.active && !old.active) {
       _auto();
-      _focus.requestFocus();
+      // возврат из проекта в список не должен поднимать экранную клавиатуру
+      if (a.editor != null || !(Platform.isAndroid || Platform.isIOS)) _focus.requestFocus();
     }
   }
 
@@ -111,9 +113,9 @@ class _AgentPanelState extends State<AgentPanel> {
   }
 
   Future<void> _attach(BuildContext ctx) async {
-    final v = await _menu(ctx, const [
-      GlassMenuItem(value: 'view', label: 'Текущий вид', icon: Icons.view_in_ar_outlined),
-      GlassMenuItem(value: 'file', label: 'Картинка из файла', icon: Icons.image_outlined),
+    final v = await _menu(ctx, [
+      if (a.editor != null) const GlassMenuItem(value: 'view', label: 'Текущий вид', icon: Icons.view_in_ar_outlined),
+      const GlassMenuItem(value: 'file', label: 'Картинка из файла', icon: Icons.image_outlined),
     ]);
     try {
       final png = switch (v) {
@@ -137,7 +139,19 @@ class _AgentPanelState extends State<AgentPanel> {
     return PictureFile.forChat(await f.readAsBytes());
   }
 
-  static const _suggestions = [
+  /// Проекта на экране нет: разговор в списке проектов.
+  bool get _home => a.editor == null;
+  String get _empty => _home
+      ? 'Попросите создать проект или найти и открыть нужный. Существующий проект агент меняет только с вашего разрешения.'
+      : 'Опишите, что построить или изменить. Агент видит, что выбрано на модели.';
+  List<String> get _suggestions => _home ? _homeSuggestions : _modelSuggestions;
+
+  static const _homeSuggestions = [
+    'Какие у меня есть проекты?',
+    'Найди проект с лампой и открой его',
+    'Создай проект: коробка 80×60×40 мм со стенками 2 мм',
+  ];
+  static const _modelSuggestions = [
     'Опиши эту модель и найди в ней ошибки',
     'Скругли выбранные рёбра на 1 мм',
     'Проверь, что все стенки не тоньше 0,4 мм для печати',
@@ -147,7 +161,7 @@ class _AgentPanelState extends State<AgentPanel> {
     key: ObjectKey(a.chat),
     controller: a.chat!,
     focusNode: _focus,
-    emptyText: 'Опишите, что построить или изменить. Агент видит, что выбрано на модели.',
+    emptyText: _empty,
     suggestions: _suggestions,
     dialogBuilder: chatDialog,
     onLink: (s) {
@@ -155,7 +169,7 @@ class _AgentPanelState extends State<AgentPanel> {
       if (u != null) unawaited(confirmOpenUrl(context, u));
     },
     attachments: [
-      ChatAttachment('Текущий вид', Icons.view_in_ar_outlined, () => a.captureView(widget.camera())),
+      if (!_home) ChatAttachment('Текущий вид', Icons.view_in_ar_outlined, () => a.captureView(widget.camera())),
       ChatAttachment('Картинка из файла', Icons.image_outlined, _fromFile),
     ],
   );
@@ -214,6 +228,7 @@ class _AgentPanelState extends State<AgentPanel> {
               Text(
                 [
                   a.state == AgentState.off && a.chat == null ? 'не подключён' : a.selected?.name ?? 'не выбран',
+                  if (a.atHome && a.editor != null) 'начат в списке проектов',
                   if (a.usedTokens != null && (a.contextSize ?? 0) > 0)
                     'контекст ${(100 * a.usedTokens! / a.contextSize!).round()} %',
                   ?a.cost,
@@ -267,6 +282,9 @@ class _AgentPanelState extends State<AgentPanel> {
             all.isEmpty
                 ? 'На планшете агент работает по ключу API или через ваш компьютер. Для второго откройте BlueSketch на ПК, включите там в настройках '
                       'агента «Доступ с планшета» и введите показанную ссылку здесь.'
+                : _home
+                ? 'Агент найдёт и откроет нужный проект или создаст новый. Существующий он меняет только с вашего '
+                      'разрешения. Чем подключиться?'
                 : 'Агент видит открытую модель и может её строить: чертежи, операции, параметры. Каждую правку можно '
                       'отменить. Чем подключиться?',
             textAlign: TextAlign.center,
@@ -381,7 +399,7 @@ class _AgentPanelState extends State<AgentPanel> {
               ? const Center(child: CircularProgressIndicator())
               : _center([
                   Text(
-                    'Опишите, что построить или изменить. Агент видит, что выбрано на модели.',
+                    _empty,
                     textAlign: TextAlign.center,
                     style: muted,
                   ),

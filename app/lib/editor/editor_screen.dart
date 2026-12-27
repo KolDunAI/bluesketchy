@@ -50,6 +50,7 @@ class EditorScreen extends StatefulWidget {
     required this.onClose,
     required this.onExport,
     this.agent,
+    this.agentOpen = false,
     this.introMeta,
     this.introDelay = Duration.zero,
     this.introDuration,
@@ -61,6 +62,9 @@ class EditorScreen extends StatefulWidget {
 
   /// Агент ACP; null — без панели агента.
   final AgentController? agent;
+
+  /// Сразу показать панель агента: разговор начат ещё в списке проектов.
+  final bool agentOpen;
   final VoidCallback onClose;
 
   /// Открытие из карточки: 3D начинает в позе превью (камера из PNG), а
@@ -146,6 +150,10 @@ class _EditorScreenState extends State<EditorScreen>
     super.initState();
     EditorViewHost.current = this;
     _restoreView();
+    if (widget.agentOpen && widget.agent != null) {
+      _agentOpen = true;
+      _browser = null;
+    }
     if (widget.introMeta != null && c.mode == EditorMode.model) {
       _intro = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _playIntro());

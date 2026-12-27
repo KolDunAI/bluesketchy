@@ -19,8 +19,10 @@ import '../state/editor_controller.dart';
 import 'acp_client.dart';
 import 'agent_config.dart';
 import 'agent_items.dart';
+import 'app_control.dart' show AppControlHost;
 import 'api_chat.dart';
 import 'chat_history.dart';
+import 'home_tools.dart';
 import 'json_rpc.dart';
 import 'mcp_server.dart';
 import 'model_guide.dart';
@@ -115,10 +117,26 @@ class AgentSessionInfo {
 typedef SavedAgentChat = (SavedChat, List<Object?>);
 
 class AgentController extends ChangeNotifier implements AcpClientDelegate, ModelToolHost {
-  AgentController({required this.settings, required this.core, this.channelFactory, this.chatHttp, this.workspace = agentWorkspace, this.projectTitles, AgentChatHistory? history})
+  AgentController({required this.settings, required this.core, this.channelFactory, this.chatHttp, this.workspace = agentWorkspace, this.projectTitles, this.app, AgentChatHistory? history})
     // свою папку подставляют тесты: их разговоры на диск не идут
     : history = history ?? (workspace == agentWorkspace ? AgentChatHistory(agentChatsFolder) : AgentChatHistory.memory()) {
     _endpoint = McpEndpoint(tools: [..._tools.tools, viewTool(this), screenshotTool()], instructions: kModelGuideShort, errorText: agentErrorText);
+    final app = this.app;
+    _homeEndpoint = app == null
+        ? _endpoint
+        : McpEndpoint(
+            tools: homeTools(
+              app: app,
+              model: _endpoint.tools,
+              guard: _checkHome,
+              allowEdit: (t, a) => _allowEdit(actionTitle(kModelToolTitles[t.name] ?? t.name, a)),
+              created: () {
+                if (_editor case final e?) _created.add(projectKeyOf(e.path));
+              },
+            ),
+            instructions: '$kHomeGuideShort$kModelGuideShort',
+            errorText: agentErrorText,
+          );
   }
 
   final AppSettings settings;
@@ -135,8 +153,16 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   /// Нынешние названия проектов по путям их файлов.
   final Map<String, String> Function()? projectTitles;
 
+  /// Список проектов; без него разговор возможен только в открытом проекте.
+  final AppControlHost? app;
+
   late final ModelTools _tools = ModelTools(this);
-  late final McpEndpoint _endpoint;
+  late final McpEndpoint _endpoint, _homeEndpoint;
+
+  /// Инструменты нынешнего разговора.
+  McpEndpoint get _talk => atHome ? _homeEndpoint : _endpoint;
+  String get _guide => atHome ? '$kHomeGuide\n$kModelGuide' : kModelGuide;
+
   McpEndpoint get modelTools => _endpoint;
 
   // ---- агенты --------------------------------------------------------------
@@ -178,7 +204,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   /// Разговор с выбранным агентом по ключу; null — выбран агент ACP.
   AgentChatController? get chat {
     final api = selected?.api;
-    if (api == null || _editor == null) return null;
+    if (api == null || !_canTalk) return null;
     return (_log ??= _newChat(api)).chat;
   }
 
@@ -186,25 +212,33 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   void _dropChat() {
     _chat?.stop(); // не dispose: панель ещё может его показывать
     _log = null;
+    _forgetRights();
   }
 
   ApiChatLog _newChat(ChatConnection api) {
     final key = _project;
+    final home = atHome;
+    var title = projectTitle;
     final want = _want;
     _want = null;
     final log = makeApiChat(
       connection: api,
-      endpoint: _endpoint,
+      endpoint: _talk,
+      systemPrompt: _guide,
       context: contextText,
-      autoApprove: autoApproveModel,
+      // вне проекта спрашивает само приложение, см. [_allowEdit]
+      autoApprove: home || autoApproveModel,
       history: history,
-      newHead: () => SavedChat(
-        id: SavedChat.newId(),
-        project: key,
-        projectTitle: key == _project ? projectTitle : '',
-        agentId: selected?.kind == AgentKind.api ? selected!.id : '',
-        api: true,
-      ),
+      newHead: () {
+        if (key == _project) title = projectTitle;
+        return SavedChat(
+          id: SavedChat.newId(),
+          project: key,
+          projectTitle: title,
+          agentId: selected?.kind == AgentKind.api ? selected!.id : '',
+          api: true,
+        );
+      },
       onHead: (log, c) {
         if (!identical(log, _log)) return;
         _point(c?.id ?? '', api: true);
@@ -220,7 +254,10 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
     final c = log.chat;
     c.addListener(() {
       // «Больше не спрашивать» в разговоре
-      if (identical(c, _chat) && c.autoApprove && !autoApproveModel) autoApproveModel = true;
+      if (!identical(c, _chat)) return;
+      if (!home && c.autoApprove && !autoApproveModel) autoApproveModel = true;
+      if (c.stopping) _dropAsks();
+      if (!c.busy) _endTurn();
     });
     return log;
   }
@@ -292,7 +329,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   bool get autoApproveModel => settings.json('agentAutoModel') != false;
   set autoApproveModel(bool v) {
     settings.setJson('agentAutoModel', v);
-    _chat?.autoApprove = v;
+    if (!atHome) _chat?.autoApprove = v;
     notifyListeners();
   }
 
@@ -301,27 +338,108 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   EditorController? _editor;
   EditorController? get editor => _editor;
 
-  /// Ключ открытого проекта в истории разговоров и его название.
+  /// Ключ проекта, к которому относится разговор, и его название; пусто —
+  /// разговор вне проекта.
   String _project = '';
   String _title = '';
-  String get projectTitle => _editor?.doc.name ?? _title;
+  String get projectTitle => _project.isEmpty ? '' : _editor?.doc.name ?? _title;
+
+  /// Разговор начат в списке проектов. Проект при этом может быть открыт: агент
+  /// открыл его сам, и разговор продолжается поверх редактора.
+  bool get atHome => _project.isEmpty && app != null;
+  bool get _canTalk => _editor != null || app != null;
 
   /// Один и тот же файл приходит путём с разными чертами: новый проект — через
   /// `/`, из списка — через `\\`. Здесь все его написания, нынешнее первым.
-  List<String> get _paths => projectPathsOf(_editor?.path ?? _project);
+  List<String> get _paths => projectPathsOf(atHome ? '' : _editor?.path ?? _project);
 
+  /// Проект открыт. Если его открывает агент посреди ответа, разговор остаётся
+  /// с ним; иначе у проекта свой разговор.
   void attach(EditorController e) {
+    if (atHome && (running || (_chat?.busy ?? false))) {
+      _editor = e;
+      notifyListeners();
+      return;
+    }
+    _toProject(e);
+  }
+
+  /// Разговор вне проекта уходит в историю, дальше — разговор проекта [e].
+  Future<void> _toProject(EditorController e) {
+    _dropChat();
+    _want = null;
+    // запись прежнего разговора идёт сразу, пока ключ ещё его
+    final off = _client != null || _connecting != null || state != AgentState.off || _head != null || items.isNotEmpty
+        ? disconnect()
+        : Future<void>.value();
     _editor = e;
     _project = projectKeyOf(e.path);
+    return off;
   }
 
   Future<void> detach(EditorController e) async {
     if (!identical(_editor, e)) return;
+    if (atHome) {
+      _editor = null;
+      notifyListeners();
+      return;
+    }
     _dropChat();
     _want = null;
     _title = e.doc.name;
     _editor = null;
-    await disconnect();
+    final off = disconnect(); // записывает разговор сразу, ещё с ключом проекта
+    _project = '';
+    await off;
+  }
+
+  // ---- правка из разговора вне проекта --------------------------------------
+
+  /// Проекты, созданные в этом разговоре: их агент правит без вопросов.
+  final _created = <String>{};
+
+  /// Проекты, править которые разрешили до конца разговора.
+  final _mayEdit = <String>{};
+
+  /// Решения человека до конца нынешнего ответа агента.
+  final _turn = <String, bool>{};
+
+  void _forgetRights() {
+    _created.clear();
+    _mayEdit.clear();
+    _turn.clear();
+  }
+
+  void _endTurn() => _turn.clear();
+
+  void _checkHome() {
+    if (!atHome) throw StateError('Этот разговор уже закрыт');
+  }
+
+  /// Спросить человека перед правкой проекта, созданного не в этом разговоре.
+  Future<void> _allowEdit(String action) async {
+    final e = _editor;
+    if (e == null) return; // об этом скажет сам инструмент
+    final key = projectKeyOf(e.path);
+    if (_created.contains(key) || _mayEdit.contains(key)) return;
+    if (_turn[key] == null) {
+      final ask = PermissionAsk(sessionId, 'Разрешить агенту менять проект «${cleanLabel(e.doc.name)}»?', const [
+        AskOption('once', 'На этот ответ', 'allow_once'),
+        AskOption('always', 'До конца разговора', 'allow_always'),
+        AskOption('no', 'Отклонить', 'reject_once'),
+      ], detail: action);
+      final r = await _ask(ask, ask.answer, null, () {});
+      _checkHome();
+      if (!identical(_editor, e)) throw StateError('Проект закрыт');
+      if (r == 'always') {
+        _mayEdit.add(key);
+        return;
+      }
+      _turn[key] = r == 'once';
+    }
+    if (_turn[key] != true) {
+      throw StateError('Пользователь не разрешил менять проект «${e.doc.name}». Не повторяй правку, спроси, что делать дальше.');
+    }
   }
 
   @override
@@ -352,8 +470,10 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   @override
   Future<String> outputDir() async => (await _dir()).path;
 
-  String _slug() => agentWorkspaceIn('', _editor?.doc.name ?? 'model', _editor?.path ?? '').path.split(Platform.pathSeparator).last;
-  Future<Directory> _dir() => workspace(_editor?.doc.name ?? 'model', _editor?.path ?? '');
+  String get _dirName => atHome ? 'home' : _editor?.doc.name ?? 'model';
+  String get _dirKey => atHome ? '' : _editor?.path ?? '';
+  String _slug() => agentWorkspaceIn('', _dirName, _dirKey).path.split(Platform.pathSeparator).last;
+  Future<Directory> _dir() => workspace(_dirName, _dirKey);
 
   // ---- состояние -----------------------------------------------------------
 
@@ -396,6 +516,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   bool _disposed = false;
 
   void _clear() {
+    _forgetRights();
     _head = null;
     _handoff = null;
     _dirty = false;
@@ -471,8 +592,9 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
     _point(h.id);
   }
 
-  static String _movedText(SavedChat c) =>
-      'Продолжение разговора из проекта «${c.projectTitle.isEmpty ? 'без названия' : c.projectTitle}». Сам он там не изменится.';
+  static String _movedText(SavedChat c) => c.project.isEmpty
+      ? 'Продолжение разговора из списка проектов. Сам он там не изменится.'
+      : 'Продолжение разговора из проекта «${c.projectTitle.isEmpty ? 'без названия' : c.projectTitle}». Сам он там не изменится.';
 
   /// Разговор, который надо открыть; null — новый.
   Future<SavedAgentChat?> _wanted() async {
@@ -504,13 +626,18 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   /// Подключиться и открыть прошлый разговор этого проекта (или новый).
   Future<void> connect() {
     if (state == AgentState.ready) return Future.value();
-    return _connecting ??= _connect().whenComplete(() => _connecting = null);
+    if (_connecting case final c?) return c;
+    late final Future<void> mine;
+    mine = _connect().whenComplete(() {
+      if (identical(_connecting, mine)) _connecting = null;
+    });
+    return _connecting = mine;
   }
 
   Future<void> _connect() async {
     final a = selected;
-    if (a == null || a.kind == AgentKind.api || _editor == null) return;
-    await disconnect();
+    if (a == null || a.kind == AgentKind.api || !_canTalk) return;
+    await _shutdown();
     final gen = ++_generation;
     state = AgentState.connecting;
     error = _bridgeError = null;
@@ -571,7 +698,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
         if (_bridge) {'type': 'http', 'name': 'bluesketch', 'url': kBridgeMcpUrl, 'headers': <Object?>[]},
       ];
     }
-    final m = _mcp ??= await McpHttpServer.start(_endpoint.handle);
+    final m = _mcp ??= await McpHttpServer.start((m) => _talk.handle(m));
     if (c.mcpHttp) {
       return [
         {
@@ -627,8 +754,8 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
         sessionId = id; // история приходит до ответа
         try {
           r = c.canLoad
-              ? await c.loadSession(id, _cwd, mcp, systemPrompt: kModelGuide)
-              : await c.resumeSession(id, _cwd, mcp, systemPrompt: kModelGuide);
+              ? await c.loadSession(id, _cwd, mcp, systemPrompt: _guide)
+              : await c.resumeSession(id, _cwd, mcp, systemPrompt: _guide);
           if (gen != _generation) return;
           if (userTurns(items) < userTurns(saved)) {
             // агент помнит разговор, но показал не весь
@@ -648,7 +775,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
       }
       if (r == null) {
         sessionId = null;
-        r = await c.newSession(_cwd, mcp, systemPrompt: kModelGuide);
+        r = await c.newSession(_cwd, mcp, systemPrompt: _guide);
         if (gen != _generation) return;
         sessionId = '${r['sessionId']}';
         if (saved.isNotEmpty) {
@@ -696,7 +823,12 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
     notifyListeners();
   }
 
-  Future<void> disconnect() async {
+  Future<void> disconnect() {
+    _connecting = null; // следующее подключение не ждёт прерванного
+    return _shutdown();
+  }
+
+  Future<void> _shutdown() async {
     _generation++;
     final c = _client;
     final m = _mcp;
@@ -843,6 +975,14 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   /// Начать новый разговор. Прежний остаётся в истории.
   Future<void> newChat() async {
     _want = null;
+    if (_editor case final e? when atHome) {
+      // проект открыт: новый разговор — уже его
+      final on = _client != null;
+      await _toProject(e);
+      await newChat();
+      if (on) await connect();
+      return;
+    }
     if (selected?.kind == AgentKind.api) {
       _point('', api: true);
       _dropChat();
@@ -875,6 +1015,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
     final a = agents.where((x) => x.id == chat.agentId).firstOrNull ?? (settings.json('agentSelected') != null ? selected : null);
     if (a == null) return 'Сначала подключите агента';
     if (running) await stop();
+    if (_editor case final e? when atHome) await _toProject(e);
     _dropChat();
     _want = open;
     await select(a);
@@ -929,9 +1070,11 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
         // список агента — дополнение, без него история всё равно видна
       }
     }
-    return groupChats(all, current: _project, titles: {
+    // агент открыл проект из разговора вне проекта: первым всё равно проект
+    final here = _editor == null ? _project : projectKeyOf(_editor!.path);
+    return groupChats(all, current: here, titles: {
         for (final e in (projectTitles?.call() ?? const <String, String>{}).entries) projectKeyOf(e.key): e.value,
-        if (_project.isNotEmpty) _project: projectTitle,
+        if (_editor case final e?) here: e.doc.name,
       });
   }
 
@@ -1038,12 +1181,13 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   /// Что открыто и выбрано в редакторе: по этому агент понимает «это ребро».
   String contextText() {
     final e = _editor;
-    if (e == null) return '';
+    if (e == null) return atHome ? '$kContextMark\nПроект не открыт: пользователь в списке проектов' : '';
     final refs = [for (final p in e.highlighted) p.ref];
     final sk = e.session;
     return [
       kContextMark,
       'Проект: ${e.doc.name}',
+      if (atHome && !_created.contains(projectKeyOf(e.path))) 'Перед правкой этого проекта приложение спросит пользователя',
       if (sk != null) 'Открыт чертёж #${sk.featureId}',
       if (sk != null && e.selection.isNotEmpty) 'Выбрано в чертеже: ${e.selection.map((i) => '#$i').join(', ')}',
       if (sk == null && refs.isNotEmpty) 'Выбрано на модели: ${refs.take(50).join(', ')}',
@@ -1136,6 +1280,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
     } finally {
       if (gen == _generation) {
         running = _stopping = false;
+        _endTurn();
         _dropAsks();
         for (final t in _tool.values) {
           if (t.running) t.status = 'failed';
@@ -1287,7 +1432,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
 
   bool _isModelTool(ToolItem t) {
     final m = _modelTool.firstMatch(t.name);
-    return m != null && _endpoint.tools.any((x) => x.name == m[1]);
+    return m != null && _talk.tools.any((x) => x.name == m[1]);
   }
 
   static String _detail(ToolItem t) {
@@ -1325,7 +1470,8 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
         AskOption('${o['optionId']}', cleanLabel(o['name']), '${o['kind'] ?? 'allow_once'}'),
     ];
     String? id;
-    if (autoApproveModel && _isModelTool(t)) {
+    // вне проекта приложение само спрашивает перед правкой, см. [_allowEdit]
+    if ((atHome || autoApproveModel) && _isModelTool(t)) {
       id = opts.where((o) => o.kind == 'allow_once').firstOrNull?.id;
     }
     if (id == null) {
@@ -1515,7 +1661,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   @override
   Future<Json> mcpMessage(Json p) async {
     if (!_bridge) throw const RpcError(RpcError.methodNotFound, 'Не поддерживается');
-    return {'message': await _endpoint.handle(asJson(p['message']))};
+    return {'message': await _talk.handle(asJson(p['message']))};
   }
 
   @override
