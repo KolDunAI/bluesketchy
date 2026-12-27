@@ -94,7 +94,10 @@ add_library(${BS_CORE_TARGET} SHARED
   src/io/bsk.cpp
   src/capi/capi.cpp
   src/occt/occt_loader.cpp
-  src/gpu/gpu_render.cpp)
+  src/gpu/gpu_render.cpp
+  src/light/light.cpp
+  src/light/shadow.cpp
+  src/light/tracer.cpp)
 target_compile_definitions(${BS_CORE_TARGET} PRIVATE BS_BUILDING_DLL)
 set_target_properties(${BS_CORE_TARGET} PROPERTIES OUTPUT_NAME bluesketch PDB_NAME bluesketch_core)
 target_link_libraries(${BS_CORE_TARGET} PRIVATE bs_sketch bs_miniz ${CMAKE_DL_LIBS})
@@ -173,7 +176,8 @@ endif()
 if(BS_BUILD_TESTS)
   enable_testing()
   add_executable(bs_tests tests/main.cpp tests/test_expr.cpp tests/test_params.cpp
-    tests/test_sketch.cpp tests/test_doc.cpp tests/test_3d.cpp tests/test_paint.cpp tests/test_picture.cpp)
+    tests/test_sketch.cpp tests/test_doc.cpp tests/test_3d.cpp tests/test_paint.cpp tests/test_light.cpp tests/test_shadow_cut.cpp
+    tests/test_picture.cpp)
   target_link_libraries(bs_tests PRIVATE bs_sketch ${BS_CORE_TARGET} bs_miniz)
   if(DEFINED BS_OCCT_USD_GUARD)
     target_compile_definitions(bs_tests PRIVATE BS_OCCT_USD_GUARD=${BS_OCCT_USD_GUARD})

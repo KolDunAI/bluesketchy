@@ -72,6 +72,10 @@ struct ModelState {
   std::map<int64_t, std::array<double, 3>> points; // point feature id -> position
 };
 
+// Light sources before a feature: feature id -> resolved light. Kept apart from
+// ModelState, so moving a light rebuilds only the features that refer to it.
+using LightMap = std::map<int64_t, std::shared_ptr<const light::Light>>;
+
 struct FeatureOut {
   std::string status = "ok";
   std::string message;
@@ -80,6 +84,7 @@ struct FeatureOut {
   bool frameOk = false;
   json refs;   // [{"path", "ref", "state": ok|healed|broken|unknown, "now"?}]
   json hints;  // ref -> hint (refs that resolved before this feature ran)
+  std::shared_ptr<const light::Light> light;  // type "light" (0.32); not in the .bsk cache
   std::map<int64_t, sk::Sketch::ExtUpdate> ext;  // sketch: where each projection's edge is now
 };
 

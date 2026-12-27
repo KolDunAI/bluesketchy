@@ -18,6 +18,7 @@ import '../widgets/scrub.dart';
 import 'value_field.dart';
 import 'array_panel.dart' show ArrayPreset;
 import 'commands.dart';
+import 'paint_panel.dart' show ColorSwatchButton;
 
 /// Кнопка команды: подпись — если есть место, иначе только значок
 /// (лестница сжатия гайда 5.2).
@@ -3131,7 +3132,7 @@ class _PickTargets extends StatelessWidget {
 
   static IconData _icon(FieldKind k) => switch (k) {
     FieldKind.faces => Icons.crop_square,
-    FieldKind.bodies => Icons.view_in_ar_outlined,
+    FieldKind.bodies || FieldKind.body => Icons.view_in_ar_outlined,
     FieldKind.plane => Icons.layers_outlined,
     FieldKind.point => Icons.scatter_plot_outlined,
     FieldKind.path => Icons.gesture,
@@ -3218,6 +3219,20 @@ class _BrokenRefs extends StatelessWidget {
   }
 }
 
+/// Цвета света: белые по цветовой температуре и обычные цветные.
+const _lightColors = [
+  ('Свеча, около 2000 K', '#FFB46B'),
+  ('Тёплый белый, 2700 K', '#FFD9A8'),
+  ('Нейтральный белый, 4000 K', '#FFEBD6'),
+  ('Холодный белый, 6500 K', '#F6F7FF'),
+  ('Красный', '#FF3B30'),
+  ('Оранжевый', '#FF9500'),
+  ('Зелёный', '#34C759'),
+  ('Голубой', '#32C8FF'),
+  ('Синий', '#2F6BFF'),
+  ('Фиолетовый', '#B04CFF'),
+];
+
 class _SpecFields extends StatelessWidget {
   const _SpecFields({required this.c, required this.op});
   final EditorController c;
@@ -3229,11 +3244,31 @@ class _SpecFields extends StatelessWidget {
     final v = op.values;
     final act = op.activePick;
     final out = <Widget>[];
+    Widget? left; // поле в половину ширины, ждущее пару
+    void half(Widget w) {
+      final l = left;
+      if (l == null) {
+        left = w;
+        return;
+      }
+      left = null;
+      out.add(
+        Row(
+          children: [
+            Expanded(child: l),
+            const SizedBox(width: 6),
+            Expanded(child: w),
+          ],
+        ),
+      );
+    }
+
     for (final f in op.spec!.fields) {
-      if (!f.active(v)) continue;
+      if (!f.active(v) || f.shown?.call(v) == false) continue;
+      if (f.section != null) out.add(PanelLabel(f.section!));
       switch (f.kind) {
         case FieldKind.length || FieldKind.angle || FieldKind.number:
-          out.add(
+          (f.half ? half : out.add)(
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: AngleField(
@@ -3282,6 +3317,22 @@ class _SpecFields extends StatelessWidget {
                     label: Text(l),
                     selected: v[f.key] == k,
                     onSelected: (_) => c.setSpecValue(f.key, k),
+                  ),
+              ],
+            ),
+          );
+        case FieldKind.color:
+          final rgb = PaintRule.parseHex('${v[f.key]}');
+          out.add(PanelLabel(f.label));
+          out.add(
+            Wrap(
+              children: [
+                for (final (name, hex) in _lightColors)
+                  ColorSwatchButton(
+                    rgb: PaintRule.parseHex(hex),
+                    name: name,
+                    active: rgb == PaintRule.parseHex(hex),
+                    onTap: () => c.setSpecValue(f.key, hex),
                   ),
               ],
             ),
@@ -3373,7 +3424,7 @@ class _SpecFields extends StatelessWidget {
                         ? 'Коснитесь: ${f.hint ?? f.label.toLowerCase()}'
                         : 'Не выбрано — нажмите «${f.label}» выше')
                   : f.isList
-                  ? 'Выбрано: ${list.length}${isAct ? '. Касание добавляет или убирает' : ''}'
+                  ? 'Выбрано: ${c.regionIds(0, list.toSet()).length}${isAct ? '. Касание добавляет или убирает' : ''}'
                   : 'Выбрано: ${c.datumRefLabel(list.first)}',
               style: TextStyle(
                 fontSize: 12,
@@ -3383,6 +3434,20 @@ class _SpecFields extends StatelessWidget {
               ),
             ),
           );
+          final all = f.oneSketch ? c.allRegions(f) : const <String>{};
+          if (!list.toSet().containsAll(all)) {
+            out.add(
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: ValueKey('spec-${f.key}-all'),
+                  onPressed: () => c.pickAllRegions(f),
+                  icon: const Icon(Icons.select_all, size: 16),
+                  label: Text('Все области (${c.regionIds(0, all).length})'),
+                ),
+              ),
+            );
+          }
           if (f.isList && list.isNotEmpty) {
             out.add(
               Align(
@@ -3403,11 +3468,14 @@ class _SpecFields extends StatelessWidget {
                 spacing: 4,
                 runSpacing: 4,
                 children: [
-                  for (final (r, l) in c.datumChoices(switch (f.kind) {
-                    FieldKind.plane => DatumSlot.plane,
-                    FieldKind.point => DatumSlot.point,
-                    _ => DatumSlot.axis,
-                  }))
+                  for (final (r, l) in [
+                    if (f.lights) ...c.lightChoices,
+                    ...c.datumChoices(switch (f.kind) {
+                      FieldKind.plane => DatumSlot.plane,
+                      FieldKind.point => DatumSlot.point,
+                      _ => DatumSlot.axis,
+                    }),
+                  ])
                     ChoiceChip(
                       label: Text(l),
                       selected: val == r,

@@ -37,6 +37,10 @@ const std::map<std::string, std::map<std::string, int32_t>>& exprFields() {
       {"image", {{"/x", kDimLength}, {"/y", kDimLength}, {"/width", kDimLength}, {"/angle", kDimAngle}}},
       {"plane", {{"/offset", kDimLength}, {"/angle", kDimAngle}}},
       {"move_body", {{"/translate/0", kDimLength}, {"/translate/1", kDimLength}, {"/translate/2", kDimLength}, {"/angle", kDimAngle}}},
+      {"shadow_cut", {{"/keep_left", kDimLength}, {"/keep_right", kDimLength}, {"/keep_front", kDimLength}, {"/keep_back", kDimLength}, {"/keep_bottom", kDimLength}, {"/keep_top", kDimLength}, {"/bridge_width", kDimLength}, {"/support_gap", kDimLength}, {"/overhang_angle", kDimAngle}, {"/bridge_span", kDimLength}}},
+      {"light", {{"/x", kDimLength}, {"/y", kDimLength}, {"/height", kDimLength}, {"/tilt", kDimAngle}, {"/turn", kDimAngle},
+                 {"/diameter", kDimLength}, {"/width", kDimLength}, {"/length", kDimLength}, {"/beam", kDimAngle},
+                 {"/lumens", kDimNone}, {"/holder_diameter", kDimLength}, {"/holder_height", kDimLength}, {"/screen_size", kDimLength}}},
   };
   return m;
 }
@@ -95,6 +99,18 @@ json defaultsFor(const std::string& type) {
     return {{"bodies", json::array()}, {"path", json::array()}, {"count", "5"}, {"spacing", "0 mm"}, {"align", false},
             {"operation", "new"}};
   if (type == "mirror_body") return {{"bodies", json::array()}, {"plane", "origin/yz"}, {"operation", "new"}};
+  if (type == "shadow_cut")
+    return {{"bodies", json::array()}, {"light", nullptr}, {"profiles", json::array()}, {"area", "shadow"},
+            {"keep_left", "0 mm"}, {"keep_right", "0 mm"}, {"keep_front", "0 mm"}, {"keep_back", "0 mm"},
+            {"keep_bottom", "3 mm"}, {"keep_top", "0 mm"}, {"loose", "bridge"}, {"bridge_width", "0.8 mm"},
+            {"overhangs", "supports"}, {"support_gap", "0.2 mm"}, {"overhang_angle", "45 deg"},
+            {"bridge_span", "5 mm"}, {"print_up", "origin/z"}, {"print_flip", false}};
+  if (type == "light")
+    return {{"kind", "led"}, {"preset", ""}, {"on", true}, {"plane", "origin/xy"}, {"point", nullptr}, {"body", nullptr},
+            {"x", "0 mm"}, {"y", "0 mm"}, {"height", "50 mm"}, {"tilt", "0 deg"}, {"turn", "0 deg"}, {"flip", true},
+            {"shape", "disc"}, {"diameter", "3 mm"}, {"width", "3 mm"}, {"length", "3 mm"}, {"beam", "120 deg"},
+            {"lumens", "10"}, {"color", "#FFD9A8"}, {"holder_diameter", "0 mm"}, {"holder_height", "0 mm"},
+            {"screen", "origin/xy"}, {"screen_size", "0 mm"}};
   return nullptr;
 }
 
@@ -114,7 +130,7 @@ const char* typeTitle(const std::string& t) {
       {"pattern_linear", "LinearPattern"}, {"pattern_circular", "CircularPattern"}, {"mirror_body", "Mirror"}, {"pattern_path", "PathPattern"},
       {"primitive", "Primitive"}, {"shell", "Shell"}, {"draft", "Draft"}, {"thicken", "Thicken"},
       {"offset_face", "OffsetFace"}, {"scale_body", "Scale"}, {"loft", "Loft"}, {"hole", "Hole"}, {"coil", "Coil"},
-      {"pipe", "Pipe"}, {"ucs", "UCS"}};
+      {"pipe", "Pipe"}, {"ucs", "UCS"}, {"light", "Light"}, {"shadow_cut", "ShadowCut"}};
   auto it = m.find(t);
   return it == m.end() ? "Feature" : it->second;
 }
@@ -1618,6 +1634,14 @@ bool Document::planeFrame(const Feature& f, int32_t index, Frame* out, std::stri
 std::shared_ptr<const Scene> Document::scene() {
   std::lock_guard<std::mutex> l(sceneMu_);
   return scene_;
+}
+
+std::set<int64_t> Document::glowingBodies() {
+  std::lock_guard<std::mutex> l(sceneMu_);
+  std::set<int64_t> r;
+  for (auto& x : baseScene_->lights)
+    if (x->body) r.insert(x->body);
+  return r;
 }
 
 void Document::requestRecompute() {

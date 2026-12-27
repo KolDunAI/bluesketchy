@@ -1,4 +1,4 @@
-// Картинки (0.33): окно, вставка, выдавливание целиком, фото на плоскости, агент.
+// Картинки (0.35): окно, вставка, выдавливание целиком, фото на плоскости, агент.
 //   BLUESKETCH_LIB=<libbluesketch> flutter test test/picture_test.dart
 // PICTURE_OUT=<папка> — снимки окна; PICTURE_FILE=<фото> — на своём фото.
 import 'dart:async';
@@ -17,6 +17,7 @@ import 'package:bluesketch/picture/picture_dialog.dart';
 import 'package:bluesketch/picture/picture_file.dart';
 import 'package:bluesketch/state/app_settings.dart';
 import 'package:bluesketch/state/editor_controller.dart';
+import 'package:bluesketch/state/op_specs.dart';
 import 'package:bluesketch/theme/app_theme.dart';
 import 'package:bluesketch/theme/palette.dart';
 import 'package:bluesketch/widgets/glass.dart';
@@ -264,6 +265,89 @@ void main() {
     c.newSketch(plane: 'origin/xz');
     await settle(t, c);
     expect(c.sheetImages, isEmpty, reason: 'другая плоскость');
+    c.dispose();
+  }, skip: skip);
+
+  testWidgets('вырез тенью по картинке: тень повторяет её, дыра светлая', (t) async {
+    final c = await open(t, const Size(1280, 1000));
+    if (!core!.has3d) return;
+    c.acceptSketch(autoExtrude: false);
+    final wall = c.doc.addFeature(FeatureType.primitive, {
+      'shape': 'box',
+      'centered': true,
+      'position': [30, 0],
+      'width': '4 mm',
+      'length': '60 mm',
+      'height': '30 mm',
+    });
+    final lamp = c.doc.addFeature(FeatureType.light, {'height': '36 mm', 'diameter': '0 mm'});
+    c.newSketch();
+    final f = await file(
+      t,
+      'ring.svg',
+      utf8.encode(
+        '<svg viewBox="0 0 100 100"><path fill-rule="evenodd" d="M10 10h80v80h-80z M30 30v40h40v-40z"/>'
+        '<circle cx="50" cy="50" r="8"/></svg>',
+      ),
+    );
+    final pic = (await t.runAsync(() => f.open(core!)))!;
+    c.pictures.add(f);
+    expect(c.putPicture(pic, {'width': 30.0, 'x': 65.0, 'y': 0.0, 'source': f.source}), isTrue);
+    pic.close();
+    await settle(t, c);
+    final id = c.sketchPictures.single.id;
+    expect(c.profiles, hasLength(3), reason: 'рамка, дыра, круг');
+    expect(c.profiles.where((p) => p.material), hasLength(2));
+    c.acceptSketch(autoExtrude: false);
+    await settle(t, c);
+    final sk = c.lastSketchId;
+
+    c.startSpec(OpSpec.of(FeatureType.shadowCut)!, preset: {'loose': 'keep', 'overhangs': 'none', 'keep_bottom': '0 mm'});
+    c.setSpecValue('bodies', ['body:$wall']);
+    c.setSpecValue('light', 'feature:$lamp');
+    await settle(t, c);
+    final op = c.operation!;
+    final all = find.byKey(const ValueKey('spec-profiles-all'));
+    await t.ensureVisible(all);
+    await t.tap(all);
+    await settle(t, c);
+    expect(op.values['profiles'], ['sketch:$sk/picture:$id']);
+    expect(c.highlightedSketchPicks, hasLength(2));
+    expect(all, findsNothing);
+    // касание одной области картинки убирает только её, кнопка возвращает всё
+    c.pickSketch(c.highlightedSketchPicks.last);
+    expect(op.values['profiles'], hasLength(1));
+    c.pickAllRegions(op.spec!.fields.firstWhere((x) => x.key == 'profiles'));
+    expect(op.values['profiles'], ['sketch:$sk/picture:$id']);
+    await shot(t, '10-shadow-cut');
+    expect(c.commitOperation(), isTrue);
+    await settle(t, c);
+    final cut = c.timeline.features.last;
+    expect(cut.message ?? '', isNot(contains('нечего')));
+    final m = (await t.runAsync(
+      () => c.doc.computeShadow({
+        'lights': [lamp],
+        'screen': {
+          'origin': [0, 0, 0],
+          'x': [1, 0, 0],
+          'y': [0, 1, 0],
+        },
+        'rect': [40, -25, 90, 25],
+        'pixels': 200,
+      }),
+    ))!;
+    double shade(double x, double y) {
+      final i = ((x - m.rect[0]) / (m.rect[2] - m.rect[0]) * m.w).floor();
+      final j = ((y - m.rect[1]) / (m.rect[3] - m.rect[1]) * m.h).floor();
+      return m.shade(j * m.w + i);
+    }
+
+    expect(shade(56, 0), greaterThan(0.9), reason: 'рамка');
+    expect(shade(65, 9), greaterThan(0.9), reason: 'рамка сбоку');
+    expect(shade(65, 0), greaterThan(0.9), reason: 'круг');
+    expect(shade(61, 0), lessThan(0.1), reason: 'дыра картинки');
+    expect(shade(65, 17), lessThan(0.1), reason: 'вокруг');
+    await shot(t, '11-shadow-cut-done');
     c.dispose();
   }, skip: skip);
 

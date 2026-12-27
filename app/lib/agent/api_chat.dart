@@ -32,6 +32,7 @@ const kModelToolTitles = {
   'notes': 'Заметки о модели',
   'export_stl': 'Сохраняет STL',
   'paint': 'Красит модель',
+  'shadow': 'Считает тень',
   'export_3mf': 'Сохраняет цветной 3MF',
 };
 

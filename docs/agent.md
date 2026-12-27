@@ -6,7 +6,7 @@
 ## Как устроено
 - `transports.dart` — запуск агента (JSON-RPC построчно через stdin/stdout) и WebSocket.
 - `acp_client.dart` — протокол; `agent_controller.dart` — разговор, вход, разрешения, привязка к открытому проекту.
-- `model_tools.dart` — 19 инструментов модели (среди них `insert_picture` — SVG или фото в чертёж; файл вне папки агента открывается с разрешения, `paint` — покраска и подсчёт смен материала, `export_3mf` — цветной 3MF). Агент получает их как MCP-сервер `bluesketch`
+- `model_tools.dart` — 20 инструментов модели (среди них `shadow` — тень от источника света на его экране, `insert_picture` — SVG или фото в чертёж; файл вне папки агента открывается с разрешения, `paint` — покраска и подсчёт смен материала, `export_3mf` — цветной 3MF). Агент получает их как MCP-сервер `bluesketch`
   (127.0.0.1, случайный порт и ключ). Правки идут в открытый документ и отменяются как обычные шаги.
 - `agent_bridge.dart` — доступ с планшета: ПК слушает порт 8790, путь `/acp`, вход по ключу из ссылки.
 - `agent_panel.dart`, `agent_settings.dart` — интерфейс.
@@ -45,7 +45,7 @@
 
 `set_view` — камера и отображение в открытом окне (`app/lib/agent/view_tool.dart`). Поля: `view` (front, back, left, right,
 top, bottom, iso, iso_back, iso_left, iso_right_back, iso_bottom) или `direction` [x, y, z]; `fit` (при смене вида true),
-`center` [x, y, z], `zoom`; `display` (shaded, hidden_edges, drawing, no_edges). Без полей — текущий вид.
+`center` [x, y, z], `zoom`; `display` (shaded, hidden_edges, drawing, no_edges, light — свет и тени). Без полей — текущий вид.
 Ответ приходит, когда камера доехала.
 
 ## Управление из Claude Code

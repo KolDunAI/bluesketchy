@@ -540,14 +540,11 @@ class FeatureOp {
       ? spec!.fields.every(
           (f) =>
               !f.active(values) ||
-              (f.required &&
-                          f.isList &&
-                          (values[f.key] as List? ?? const []).isEmpty
-                      ? false
-                      : true) &&
-                  (f.kind != FieldKind.sketch || values[f.key] != null) &&
-                  (f.kind != FieldKind.profiles ||
-                      (values[f.key] as List? ?? const []).length >= 2),
+              (!f.required ||
+                      (f.isList
+                          ? (values[f.key] as List? ?? const []).length >= f.min
+                          : values[f.key] != null)) &&
+                  (f.kind != FieldKind.sketch || values[f.key] != null),
         )
       : datum != null
       ? !datumRefs.contains(null)
@@ -2693,6 +2690,7 @@ class EditorController extends ChangeNotifier {
     FeatureType.axis,
     FeatureType.point,
     FeatureType.ucs,
+    FeatureType.light,
   }.contains(f.type);
 
   void stopPainting() {
@@ -3533,8 +3531,9 @@ class EditorController extends ChangeNotifier {
       final out = <SketchPick>[];
       for (final f in op.spec!.fields) {
         if (!f.isList || !f.active(op.values)) continue;
+        final refs = (op.values[f.key] as List? ?? const []).cast<String>();
         for (final r
-            in (op.values[f.key] as List? ?? const []).cast<String>()) {
+            in f.kind == FieldKind.profiles ? regionIds(0, {...refs}) : refs) {
           final sp = _sketchPickOfRef(r);
           if (sp != null) out.add(sp);
         }
@@ -5000,7 +4999,7 @@ class EditorController extends ChangeNotifier {
     ];
     final names = {for (final f in timeline.features) f.id: f.name};
     for (final d in scene?.datums ?? const <Datum>[]) {
-      if (d.type == 1)
+      if (d.type == 1 && d.featureId != 0)
         out.add((d.ref, names[d.featureId] ?? 'Плоскость ${d.featureId}'));
     }
     return out;
@@ -5012,9 +5011,19 @@ class EditorController extends ChangeNotifier {
     return [
       ('origin', 'Начало координат'),
       for (final d in scene?.datums ?? const <Datum>[])
-        if (d.type == 3) (d.ref, names[d.featureId] ?? 'Точка ${d.featureId}'),
+        if (d.type == 3 && d.ref != 'origin')
+          (d.ref, names[d.featureId] ?? 'Точка ${d.featureId}'),
     ];
   }
+
+  /// Источники света модели.
+  List<(String, String)> get lightChoices => [
+    for (final f in timeline.features)
+      if (f.type == FeatureType.light &&
+          f.status != FeatureStatus.suppressed &&
+          f.status != FeatureStatus.rolledBack)
+        ('feature:${f.id}', f.name),
+  ];
 
   String planeRefLabel(String? ref) {
     for (final (r, l) in pointChoices) {
@@ -5034,9 +5043,10 @@ class EditorController extends ChangeNotifier {
   SketchPick? _sketchPickOfRef(String r) {
     if (r.startsWith('sketch:')) {
       final m = RegExp(r'^sketch:(\d+)/(\d+)$').firstMatch(r);
-      return m == null
-          ? null
-          : SketchPick.curve(int.parse(m[1]!), int.parse(m[2]!));
+      if (m != null) {
+        return SketchPick.curve(int.parse(m[1]!), int.parse(m[2]!));
+      }
+      // иначе область: sketch:N/region:…
     }
     if (r.startsWith('face:') || r.startsWith('edge:') || r.startsWith('body:'))
       return null;
@@ -5101,9 +5111,25 @@ class EditorController extends ChangeNotifier {
             for (final x in sketchPicks)
               if (x.profile != null) x.profile!,
           ];
+        case FieldKind.point when f.lights:
+          final l = lightChoices.lastOrNull;
+          if (l != null) v[f.key] = l.$1;
         case FieldKind.plane:
+          // выбранная грань — место операции; экран для тени (второе поле
+          // источника света) остаётся своим
           final face = pickedPlanarFace;
-          if (face != null) v[f.key] = face.ref;
+          if (face != null &&
+              identical(
+                f,
+                spec.fields.firstWhere((x) => x.kind == FieldKind.plane),
+              )) {
+            v[f.key] = face.ref;
+          }
+        case FieldKind.body:
+          final p = modelPicks
+              .where((p) => p.kind != PickKind.edge)
+              .firstOrNull;
+          if (p != null) v[f.key] ??= bodyRef(p);
         case FieldKind.sketch:
           final sks = timeline.features
               .where((x) => x.type == FeatureType.sketch)
@@ -5116,12 +5142,26 @@ class EditorController extends ChangeNotifier {
         default:
       }
     }
+    // резать можно только одно тело — спрашивать нечего
+    if (spec.type == FeatureType.shadowCut &&
+        (v['bodies'] as List).isEmpty &&
+        sc != null &&
+        sc.bodies.length == 1) {
+      v['bodies'] = [sc.bodyRef(0)];
+    }
     _startOp(FeatureOp(type: spec.type, spec: spec, values: v));
   }
 
   /// Значение поля операции по таблице.
   void setSpecValue(String key, Object? value) => updateOperation((o) {
     o.values[key] = value;
+    if (o.type == FeatureType.light) {
+      if (key == 'kind') {
+        o.pickField = null;
+        o.values.addAll(lightKind('$value'));
+      }
+      if (key == 'preset') o.values.addAll(lightPreset('$value'));
+    }
     o.featureProblem = null;
   });
 
@@ -5129,13 +5169,62 @@ class EditorController extends ChangeNotifier {
   void setSpecRef(OpField f, String ref) => updateOperation((o) {
     if (f.isList) {
       final l = [...(o.values[f.key] as List? ?? const []).cast<String>()];
-      l.contains(ref) ? l.remove(ref) : l.add(ref);
+      if (f.oneSketch) {
+        l.removeWhere(
+          (r) => _sketchOfProfiles({r}) != _sketchOfProfiles({ref}),
+        );
+      }
+      if (f.kind == FieldKind.profiles && !ref.startsWith('face:')) {
+        toggleRegion(l, _sketchOfProfiles({ref}), ref);
+      } else {
+        l.contains(ref) ? l.remove(ref) : l.add(ref);
+      }
       o.values[f.key] = l;
+      // всё выбрано: следующие касания дополняют этот же список
+      if (o.pickFields.every(
+        (x) => x.isList
+            ? (o.values[x.key] as List? ?? const []).isNotEmpty
+            : o.values[x.key] != null,
+      )) {
+        o.pickField = f.key;
+      }
     } else {
       o.values[f.key] = ref;
     }
     o.featureProblem = null;
   });
+
+  /// Чертёж, все области которого можно взять разом в поле [f]: уже
+  /// выбранный или последний с областями.
+  Sketch3d? allRegionsSketch(OpField f) {
+    final cur = (operation?.values[f.key] as List? ?? const []).cast<String>();
+    final id = cur.isEmpty ? 0 : _sketchOfProfiles({cur.first});
+    final all = sketches3d.where((s) => s.profiles.isNotEmpty);
+    return all.where((s) => s.sketchId == id).firstOrNull ?? all.lastOrNull;
+  }
+
+  /// Все области чертежа поля [f]; у картинки — весь её материал одной
+  /// ссылкой, без дыр и фона.
+  Set<String> allRegions(OpField f) {
+    final s = allRegionsSketch(f);
+    if (s == null) return const {};
+    try {
+      return defaultRegions(s.sketchId, regionsOf(s.sketchId));
+    } on CoreException {
+      return const {};
+    }
+  }
+
+  /// Взять все области чертежа.
+  void pickAllRegions(OpField f) {
+    final all = allRegions(f);
+    if (all.isEmpty) return;
+    updateOperation((o) {
+      o.values[f.key] = all.toList();
+      o.pickField = f.key;
+      o.featureProblem = null;
+    });
+  }
 
   /// Касание в модели для операции по таблице.
   void _pickSpec(FeatureOp op, ModelPick? p) {
@@ -5164,12 +5253,19 @@ class EditorController extends ChangeNotifier {
             p.bodyIndex < s.bodies.length) {
           ref = s.bodyRef(p.bodyIndex);
         }
+      case FieldKind.body:
+        if (p.kind != PickKind.edge &&
+            s != null &&
+            p.bodyIndex >= 0 &&
+            p.bodyIndex < s.bodies.length) {
+          ref = s.bodyRef(p.bodyIndex);
+        }
       case FieldKind.plane:
         if (planar()) ref = p.ref;
         why = 'Нужна плоская грань или плоскость';
       case FieldKind.profiles:
         if (planar()) ref = p.ref;
-        why = 'Профиль лофта — область чертежа или плоская грань';
+        why = 'Нужно: ${f.hint}';
       case FieldKind.point || FieldKind.path:
         if (p.kind == PickKind.edge) ref = p.ref;
       case FieldKind.axis:
@@ -5254,6 +5350,9 @@ class EditorController extends ChangeNotifier {
     if (ref.startsWith('edge:')) return 'ребро модели';
     if (ref.startsWith('vertex:')) return 'вершина тела';
     if (ref.startsWith('sketch:')) return 'отрезок чертежа';
+    for (final (r, l) in lightChoices) {
+      if (r == ref) return l;
+    }
     for (final k in DatumSlot.values) {
       for (final (r, l) in datumChoices(k)) {
         if (r == ref) return l;
@@ -5438,9 +5537,11 @@ class EditorController extends ChangeNotifier {
   bool get _pickFaces =>
       replacingRef != null ||
       (operation?.spec != null &&
+          operation!.activePick?.oneSketch != true &&
           const [
             FieldKind.faces,
             FieldKind.bodies,
+            FieldKind.body,
             FieldKind.plane,
             FieldKind.profiles,
           ].contains(operation!.activePick?.kind)) ||
@@ -5483,7 +5584,11 @@ class EditorController extends ChangeNotifier {
     if (op.spec != null) {
       return [
         for (final f in op.spec!.fields)
-          if (f.isPick && f.active(op.values))
+          // подсветка грани мешала бы смотреть на тень: у источника света
+          // видно только то поле, которое выбирают
+          if (f.isPick &&
+              f.active(op.values) &&
+              (op.type != FeatureType.light || f.key == op.pickField))
             for (final r
                 in f.isList
                     ? (op.values[f.key] as List? ?? const []).cast<String>()
@@ -6683,9 +6788,64 @@ class EditorController extends ChangeNotifier {
         } on CoreException {
           return const [];
         }
+      case FeatureType.light:
+        final l = operationLight, f = l?.place;
+        if (l == null || f == null) return const [];
+        return [
+          for (final (key, label, dir, col) in [
+            ('x', 'X', f.x, HandleColors.x),
+            ('y', 'Y', f.y, HandleColors.y),
+            ('height', 'Высота', f.normal, HandleColors.z),
+          ])
+            if (_evalNum('${op.values[key]}', ValueDim.length) case final v?)
+              OpHandle(
+                id: 'light.$key',
+                kind: HandleKind.linear,
+                origin: OpHandle.sub(l.position, OpHandle.scale(dir, v)),
+                dir: dir,
+                value: v,
+                color: col,
+                label: label,
+              ),
+        ];
       default:
         return const [];
     }
+  }
+
+  /// Есть включённый источник света (и в предпросмотре).
+  bool get hasLight => scene?.lights.any((l) => l.on) ?? false;
+
+  /// Источник света, который ставит или правит текущая операция (0 — новый).
+  SceneLight? get operationLight {
+    final op = operation;
+    if (op?.type != FeatureType.light) return null;
+    return scene?.lights.where((l) => l.id == op!.editingFeature).firstOrNull;
+  }
+
+  /// Источник, выделенный в 3D: правится или выбран в истории.
+  int? get selectedLight => operation == null
+      ? scene?.lights.where((l) => l.id == selectedFeature).firstOrNull?.id
+      : operationLight?.id ?? _lightOfOperation;
+
+  /// Источник, выбранный в поле операции («Вырез тенью»).
+  int? get _lightOfOperation {
+    final op = operation;
+    final f = op?.spec?.fields.where((f) => f.lights).firstOrNull;
+    final r = f == null ? null : op!.values[f.key];
+    return scene?.lights.where((l) => 'feature:${l.id}' == r).firstOrNull?.id;
+  }
+
+  /// Касание источника света в 3D, когда операция ждёт его.
+  void pickLight(int id) {
+    final f = operation?.activePick;
+    if (f != null && f.lights) setSpecRef(f, 'feature:$id');
+  }
+
+  /// Двойное касание по источнику в 3D — его окно.
+  void openLight(int id) {
+    final f = timeline.features.where((x) => x.id == id).firstOrNull;
+    if (f != null) editFeature(f);
   }
 
   DateTime _handlePreviewAt = DateTime(0);
@@ -6704,6 +6864,8 @@ class EditorController extends ChangeNotifier {
         o.rotAngle = _fmtAng(v);
       } else if (h.id.startsWith('move.')) {
         o.translate[int.parse(h.id.substring(5))] = _fmtLen(v);
+      } else if (h.id.startsWith('light.')) {
+        o.values[h.id.substring(6)] = _fmtLen(v);
       }
     }
 
@@ -6738,29 +6900,37 @@ class EditorController extends ChangeNotifier {
   }
 
   void toggleOperationProfile(String id) => updateOperation((op) {
+    final l = op.profiles.toList();
+    toggleRegion(l, op.sketchId, id);
+    op.profiles
+      ..clear()
+      ..addAll(l);
+  });
+
+  /// Включить или выключить область [id] среди ссылок контура [refs]. Вся
+  /// картинка заменяет свои отдельные области, а без одной области
+  /// берётся по областям.
+  void toggleRegion(List<String> refs, int sketchId, String id) {
     if (id.contains('/picture:')) {
-      // вся картинка вместо её отдельных областей — и наоборот
-      final own = regionIds(op.sketchId, {id});
-      final on = op.profiles.contains(id);
-      op.profiles.removeAll(own);
-      on ? op.profiles.remove(id) : op.profiles.add(id);
+      final on = refs.contains(id);
+      final own = regionIds(sketchId, {id});
+      refs.removeWhere(own.contains);
+      on ? refs.remove(id) : refs.add(id);
       return;
     }
-    for (final r in op.profiles.toList()) {
-      if (!r.contains('/picture:')) continue;
-      final own = regionIds(op.sketchId, {r});
+    for (final r in refs.where((r) => r.contains('/picture:')).toList()) {
+      final own = regionIds(sketchId, {r});
       if (!own.contains(id)) continue;
-      // без одной области картинка берётся по областям
-      op.profiles
+      refs
         ..remove(r)
         ..addAll(own.where((x) => x != id));
       return;
     }
-    op.profiles.contains(id) ? op.profiles.remove(id) : op.profiles.add(id);
-  });
+    refs.contains(id) ? refs.remove(id) : refs.add(id);
+  }
 
   // ---------------------------------------------------------------------
-  // Картинки (0.33)
+  // Картинки (0.35)
   // ---------------------------------------------------------------------
 
   /// Исходники картинок проекта и фото для показа.
@@ -7163,7 +7333,7 @@ class EditorController extends ChangeNotifier {
     if (f.type == FeatureType.sketch) {
       if (session != null) acceptSketch(autoExtrude: false);
       openSketch(f.id);
-    } else if (const [
+    } else if (OpSpec.of(f.type) != null || const [
       FeatureType.extrude,
       FeatureType.revolve,
       FeatureType.fillet,
@@ -7179,6 +7349,7 @@ class EditorController extends ChangeNotifier {
       FeatureType.patternPath,
       FeatureType.axis,
       FeatureType.point,
+      FeatureType.light,
     ].contains(f.type)) {
       if (session != null) acceptSketch(autoExtrude: false);
       editOperation(f.id, f.type);

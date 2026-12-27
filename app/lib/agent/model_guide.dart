@@ -51,11 +51,29 @@ insert_picture: фото или SVG становится контурами че
 - pattern_circular {"bodies":[...], "axis":ref, "count", "angle", "operation"}
 - pattern_path, mirror_body {"bodies":[...], "plane":ref, "operation"}, sweep {"profiles","path"},
   loft {"profiles":[по порядку], "ruled", "closed"}, pipe {"path","diameter","inner_diameter"},
-  coil, draft, offset_face, thicken, scale_body, split_body {"body","tool"}, delete_body {"bodies"}
+  light (источник света, см. ниже), coil, draft, offset_face, thicken, scale_body, split_body {"body","tool"}, delete_body {"bodies"}
+- shadow_cut {"bodies":[...], "light": ref источника (feature:<id>) или точки, "profiles":[области одного чертежа на стене],
+  "area":"shadow|light" (выбранное станет тенью или светом), "keep_bottom|top|left|right|front|back": отступ от края тела,
+  "loose":"bridge|remove|keep", "bridge_width", "overhangs":"supports|bridges|none", "support_gap":"0.2 mm",
+  "overhang_angle", "bridge_span", "print_up": ось, "print_flip"} — вырез в теле, чтобы тень от света повторила рисунок;
+  поддержки печати получаются отдельным телом
 Ссылки: body:<id> (id тела = id операции, создавшей его; join/cut сохраняют id цели),
 face:<body>/<имя>, edge:<body>/<имя>, vertex:<body>/<имя>, sketch:<id>/region:... (профиль),
 sketch:<id>/<entity id> (отрезок скетча как ось), origin/x|y|z, origin/xy|xz|yz, feature:<id>.
 Имена граней устойчивы: f7.end — верхний торец выдавливания 7, f7.start — нижний, f7.s:c12 — боковая от кривой 12.
+
+## Свет и тени
+Источник света — операция "light" в истории: не тело, не печатается и не вычитается, но отбрасывает от модели тень.
+- light {"kind":"led|candle|object", "plane":ref, "x":expr, "y":expr, "height":expr, "flip":bool, "tilt":expr, "turn":expr,
+  "shape":"disc|rect|sphere|cylinder", "diameter", "width", "length", "beam":expr (полный угол света),
+  "lumens":число, "color":"#RRGGBB", "screen":ref (плоскость, на которую падает тень), "screen_size":expr (0 — сам), "on":bool}
+  led: "flip":true светит обратно к своей плоскости (сверху вниз), false — от неё. candle: стоит на плоскости, огонёк —
+  "shape":"cylinder", подставка — "holder_diameter", "holder_height"; чайная свеча — огонёк 6×12 мм, подставка 38×18 мм,
+  "height":"0 mm". object: светит тело "body":"body:<id>"; тени оно не даёт и по умолчанию не экспортируется.
+- Чем меньше светящая часть и чем ближе модель к экрану, тем резче тень. Тень больше модели в L / (L − d) раз: L — от
+  света до экрана, d — от модели до экрана.
+- shadow — карта, границы и площадь тени в мм; render_model light=true — освещённая модель; у пользователя на экране —
+  set_view display="light".
 
 ## Операции скетча (create_sketch / edit_sketch, поле ops — список, выполняется по порядку)
 Координаты — мм в плоскости скетча (числа или выражения-строки). "as": "имя" запоминает результат,

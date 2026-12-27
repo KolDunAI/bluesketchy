@@ -329,8 +329,17 @@ class _EditorScreenState extends State<EditorScreen>
       _lastMode = c.mode;
       _modeChanged(from, c.mode);
     }
+    // источник света ставят, глядя на тень
+    final light = c.operation?.type == FeatureType.light;
+    if (light && !_placingLight && _display != ModelDisplay.light) {
+      s.setJson('modelDisplay', ModelDisplay.light.name);
+    }
+    _placingLight = light;
     setState(() {});
   }
+
+  /// Открыто окно источника света.
+  bool _placingLight = false;
 
   /// Камера восстановлена из сохранённого состояния: не вписывать модель.
   bool _restoredCamera = false;
@@ -459,8 +468,12 @@ class _EditorScreenState extends State<EditorScreen>
   bool get inSketch => c.mode == EditorMode.sketch;
 
   @override
-  void setDisplay(ModelDisplay d) =>
-      setState(() => s.setJson('modelDisplay', d.name));
+  void setDisplay(ModelDisplay d) {
+    setState(() => s.setJson('modelDisplay', d.name));
+    if (d == ModelDisplay.light && !c.hasLight) {
+      c.showNotice('Нет включённых источников света: добавьте в группе «Свет»');
+    }
+  }
 
   /// Смещение середины свободной части окна от середины всего окна.
   Offset get _areaPan {
@@ -739,10 +752,14 @@ class _EditorScreenState extends State<EditorScreen>
       onFit: _fit,
       onRealSize: _realSize,
       onCycleDisplay: () {
-        final next = ModelDisplay
-            .values[(_display.index + 1) % ModelDisplay.values.length];
-        setState(() => s.setJson('modelDisplay', next.name));
+        // без источников «Свет и тени» не отличить от обычного вида
+        final all = [
+          for (final m in ModelDisplay.values)
+            if (m != ModelDisplay.light || c.hasLight) m,
+        ];
+        setDisplay(all[(all.indexOf(_display) + 1) % all.length]);
       },
+      onShowLight: () => setDisplay(ModelDisplay.light),
       display: _display,
       onBack: _back,
       onBrowser: () => _toggleBrowser(BrowserTab.model),
@@ -863,6 +880,8 @@ class _EditorScreenState extends State<EditorScreen>
       bottomEdge,
     );
 
+    final pickLights =
+        !c.inOperation && !c.painting && !c.measuring && c.geoPick == null;
     final canvas = sketch && !_entering
         ? SketchCanvas(
             key: _canvasKey,
@@ -919,6 +938,13 @@ class _EditorScreenState extends State<EditorScreen>
                 if (c.pictures.image(im.source) case final pic?) (im, pic),
             ],
             onHandle: c.dragHandle,
+            selectedLight: c.selectedLight,
+            onPickLight: pickLights
+                ? c.selectFeature
+                : c.geoPick == null && c.operation?.activePick?.lights == true
+                ? c.pickLight
+                : null,
+            onOpenLight: pickLights ? c.openLight : null,
           );
 
     Widget overlay(Widget child) =>
@@ -1503,8 +1529,7 @@ class _EditorScreenState extends State<EditorScreen>
                     onFit: _fit,
                     onRealSize: _realSize,
                     display: _display,
-                    onDisplay: (m) =>
-                        setState(() => s.setJson('modelDisplay', m.name)),
+                    onDisplay: setDisplay,
                   ),
                 ),
               ),

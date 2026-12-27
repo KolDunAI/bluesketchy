@@ -18,7 +18,12 @@
 #include <gp_Torus.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
+#include <BOPAlgo_CellsBuilder.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepFill.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -108,10 +113,12 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <tuple>
 #include <cstdio>
 #include <fstream>
 
 #include "occt/geom_api.h"
+#include "occt/overhang.h"
 #include "util/upath.h"
 
 #if defined(_WIN32)
@@ -2787,6 +2794,8 @@ class OcctKernel final : public Kernel {
     }
     return true;
   }
+
+#include "occt/shadow_cut_occt.inl"
 };
 
 }  // namespace

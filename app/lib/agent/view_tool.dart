@@ -37,6 +37,7 @@ const _displays = {
   'hidden_edges': ModelDisplay.hiddenLines,
   'drawing': ModelDisplay.drawing,
   'no_edges': ModelDisplay.noEdges,
+  'light': ModelDisplay.light,
 };
 
 double _r(double v) => (v * 1000).round() / 1000;
@@ -71,7 +72,7 @@ McpTool viewTool(ModelToolHost host) => McpTool(
     'display': {
       'type': 'string',
       'enum': _displays.keys.toList(),
-      'description': 'shaded — обычный, hidden_edges — с невидимыми рёбрами, drawing — чертёж, no_edges — без рёбер',
+      'description': 'shaded — обычный, hidden_edges — с невидимыми рёбрами, drawing — чертёж, no_edges — без рёбер, light — свет и тени от источников модели',
     },
   },
   (a) async {

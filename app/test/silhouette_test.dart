@@ -19,6 +19,10 @@ class _Scene implements Scene {
   @override
   List<SketchWire> get sketches => const [];
   @override
+  List<SceneLight> get lights => const [];
+  @override
+  LightTracer? lightTracer() => null;
+  @override
   String bodyRef(int b) => '';
   @override
   String faceRef(int b, int f) => '';

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/core_api.dart';
 import '../state/editor_controller.dart';
+import '../state/op_specs.dart';
 import '../widgets/glass_dialog.dart';
 import 'browser.dart' show featureIcon;
 
@@ -30,6 +31,8 @@ Future<void> showObjectMenu(
     ),
     if (c.bodyCount > 0 && (bodyRef != null || c.canPaintFeature(f)))
       const GlassMenuItem(value: 'paint', label: 'Покрасить', icon: Icons.format_paint_outlined),
+    if (bodyRef != null && !c.inOperation)
+      const GlassMenuItem(value: 'light', label: 'Сделать источником света', icon: Icons.light_mode_outlined),
     const GlassMenuItem(value: 'rename', label: 'Переименовать', icon: Icons.drive_file_rename_outline),
     GlassMenuItem(value: 'suppress', label: f.suppressed ? 'Включить' : 'Подавить', icon: Icons.block),
     GlassMenuItem(value: 'delete', label: bodyRef != null ? 'Удалить тело' : 'Удалить', icon: Icons.delete_outline),
@@ -47,6 +50,8 @@ Future<void> showObjectMenu(
       } else {
         c.startPainting(kind: PaintKind.feature, feature: featureId);
       }
+    case 'light':
+      c.startSpec(OpSpec.of(FeatureType.light)!, preset: {'kind': 'object', ...lightKind('object'), 'body': bodyRef});
     case 'rename':
       c.startRename(featureId);
       onRename?.call();

@@ -843,6 +843,10 @@ class MockDocument implements CoreDocument {
   /// Заглушка bs_view_project: рёбра тел ортогонально, без удаления
   /// невидимых линий и без разрезов.
   @override
+  Future<ShadowMap> computeShadow(Map<String, Object?> request) async =>
+      throw const CoreException(CoreStatus.no3d, 'Тени считает только настоящее ядро');
+
+  @override
   Future<ViewProjection> projectView(ViewRequest request) async {
     final sc = _scene ??= _buildScene();
     final bodies = sc.bodies.where((b) => b.flags & (BodyFlags.preview | BodyFlags.previewCut) == 0).toList();
@@ -1170,6 +1174,11 @@ class _MockScene implements Scene {
         Datum(featureId: 0, type: 1, flags: 3, origin: [0, 0, 0], dir1: [0, 1, 0], dir2: [0, 0, 1], size: 50, ref: 'origin/yz'),
         Datum(featureId: 0, type: 1, flags: 3, origin: [0, 0, 0], dir1: [1, 0, 0], dir2: [0, 0, 1], size: 50, ref: 'origin/xz'),
       ];
+
+  @override
+  List<SceneLight> get lights => const [];
+  @override
+  LightTracer? lightTracer() => null;
 
   @override
   String bodyRef(int bodyIndex) => 'body:${bodies[bodyIndex].bodyId}';
