@@ -325,7 +325,19 @@ void Tracer::prepare() {
     for (int i = 0; i < (int)lights_.size(); ++i)
       if (lights_[i] == l.get()) li = i;
     if (!l->body) addPart(emitterMesh(*l), addMat(l->rgb, li), l->rgb, false);
+    size_t from = normals_.size(), at = tris.size();
     addPart(holderMesh(*l), addMat(kHolderRgb, -1), kHolderRgb, true);
+    // The round side is smooth: normals straight out from the axis.
+    V3 o(l->frame.o), z(l->frame.n);
+    for (; at < tris.size(); at += 9, from += 9) {
+      V3 a(&tris[at]);
+      if (std::abs(dot(cross(V3(&tris[at + 3]) - a, V3(&tris[at + 6]) - a).unit(), z)) > 0.5) continue;
+      for (int k = 0; k < 9; k += 3) {
+        V3 r = V3(&tris[at + k]) - o;
+        r = (r - z * dot(r, z)).unit();
+        normals_[from + k] = (float)r.x, normals_[from + k + 1] = (float)r.y, normals_[from + k + 2] = (float)r.z;
+      }
+    }
     for (int c = 0; c < 3; ++c) lo[c] = std::min(lo[c], l->frame.o[c]), hi[c] = std::max(hi[c], l->frame.o[c]);
   }
   size_ = lo[0] <= hi[0] ? std::max(1.0, V3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]).len()) : 1;
@@ -446,7 +458,7 @@ bool Tracer::render(const Job& j) {
   std::vector<std::array<float, 3>> lightRgb(lights_.size());
   for (size_t i = 0; i < lights_.size(); ++i) linearRgb(lights_[i]->rgb, lightRgb[i].data());
 
-  auto shade = [&](float px, float py, uint32_t seed, float out[4]) {
+  auto shade = [&](float px, float py, uint32_t seed, int sub, float out[4]) {
     double sx = px * vw.width / j.w, sy = py * vw.height / j.h;
     V3 o = R * (sx - vw.m[3]) + U * (sy - vw.m[7]) + D * (startD - vw.m[11]);
     const float of[3] = {(float)o.x, (float)o.y, (float)o.z};
@@ -521,7 +533,7 @@ bool Tracer::render(const Job& j) {
       double e = 0;
       for (int i = 0; i < cnt; ++i) {
         // Another part of the emitter for every sample, spread evenly over it.
-        size_t q = (seed + (uint64_t)i * em.size() / cnt) % em.size();
+        size_t q = (seed + ((uint64_t)i * aa * aa + sub) * em.size() / ((size_t)cnt * aa * aa)) % em.size();
         const Emit& s = em[q];
         V3 d = V3(s.p) - p;
         double r = d.len();
@@ -550,8 +562,8 @@ bool Tracer::render(const Job& j) {
           float c[4];
           // Interleaved gradient: neighbouring pixels take different parts.
           float ign = std::fmod(52.9829189f * std::fmod(0.06711056f * x + 0.00583715f * y, 1.0f), 1.0f);
-          uint32_t seed = (uint32_t)(ign * kEmit) + (uint32_t)s * 97u;
-          shade(x + (s % aa + 0.5f) / aa, y + (s / aa + 0.5f) / aa, seed, c);
+          uint32_t seed = (uint32_t)(ign * kEmit);
+          shade(x + (s % aa + 0.5f) / aa, y + (s / aa + 0.5f) / aa, seed, s, c);
           // Soft shoulder per sample, so bright edges stay smooth too.
           for (int k = 0; k < 3; ++k) sum[k] += c[k] <= 0.7f ? c[k] : 1 - 0.3f * std::exp((0.7f - c[k]) / 0.3f);
           sum[3] += c[3];
