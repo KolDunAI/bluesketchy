@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+
+import 'cloud_store.dart';
 
 /// Подключение к облаку по WebDAV: Яндекс Диск, Koofr, Nextcloud, Box…
 /// Одинаково на всех платформах (обычный HTTPS).
@@ -26,22 +29,7 @@ class CloudConfig {
   }
 }
 
-class RemoteFile {
-  const RemoteFile(this.name, this.etag, this.modified, this.size);
-  final String name;
-  final String etag;
-  final DateTime modified;
-  final int size;
-}
-
-class CloudException implements Exception {
-  const CloudException(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
-
-class WebDavClient {
+class WebDavClient implements CloudStore {
   WebDavClient(this.config, {HttpClient? http}) : _http = http ?? (HttpClient()..connectionTimeout = const Duration(seconds: 15));
   final CloudConfig config;
   final HttpClient _http;
@@ -68,6 +56,8 @@ class WebDavClient {
         throw const CloudException('Облако не приняло логин или пароль приложения');
       }
       return (code, bytes.takeBytes());
+    } on TimeoutException {
+      throw const CloudException('Облако не ответило вовремя');
     } on SocketException catch (e) {
       throw CloudException('Нет связи с облаком: ${e.message}');
     } on HandshakeException {
@@ -77,16 +67,17 @@ class WebDavClient {
     }
   }
 
-  /// Папка проектов (создаётся, если её нет).
-  Future<void> ensureFolder() async {
+  @override
+  Future<bool> ensureFolder() async {
     final (code, _) = await _send('PROPFIND', _uri(), headers: {'Depth': '0'});
-    if (code == 207 || code == 200) return;
+    if (code == 207 || code == 200) return false;
     if (code != 404) throw CloudException('Облако ответило $code на проверку папки');
     final (mk, _) = await _send('MKCOL', _uri());
     if (mk != 201 && mk != 405) throw CloudException('Не удалось создать папку «${config.folder}» ($mk)');
+    return true;
   }
 
-  /// Файлы .bsk в папке проектов.
+  @override
   Future<List<RemoteFile>> list() async {
     final (code, body) = await _send('PROPFIND', _uri(),
         headers: {'Depth': '1', 'Content-Type': 'application/xml; charset=utf-8'},
@@ -97,22 +88,30 @@ class WebDavClient {
     return parseMultistatus(utf8.decode(body, allowMalformed: true));
   }
 
-  Future<Uint8List> download(String name) async {
-    final (code, body) = await _send('GET', _uri(name));
-    if (code != 200) throw CloudException('Не удалось скачать $name ($code)');
+  @override
+  Future<Uint8List> download(RemoteFile f) async {
+    final (code, body) = await _send('GET', _uri(f.name));
+    if (code != 200) throw CloudException('Не удалось скачать ${f.name} ($code)');
     return body;
   }
 
-  Future<void> upload(String name, List<int> bytes) async {
+  @override
+  Future<RemoteFile> upload(String name, List<int> bytes, {RemoteFile? replace}) async {
     final (code, _) = await _send('PUT', _uri(name), headers: {'Content-Type': 'application/octet-stream'}, body: bytes);
     if (code != 200 && code != 201 && code != 204) throw CloudException('Не удалось загрузить $name ($code)');
+    // etag сервер назначает сам: узнаём его из списка
+    final r = (await list()).where((x) => x.name == name).firstOrNull;
+    if (r == null) throw CloudException('Файл $name не появился в облаке после загрузки');
+    return r;
   }
 
-  Future<void> delete(String name) async {
-    final (code, _) = await _send('DELETE', _uri(name));
-    if (code != 200 && code != 204 && code != 404) throw CloudException('Не удалось удалить $name ($code)');
+  @override
+  Future<void> delete(RemoteFile f) async {
+    final (code, _) = await _send('DELETE', _uri(f.name));
+    if (code != 200 && code != 204 && code != 404) throw CloudException('Не удалось удалить ${f.name} ($code)');
   }
 
+  @override
   void close() => _http.close(force: true);
 
   /// Ответ PROPFIND → файлы .bsk (префиксы пространств имён у серверов разные).
