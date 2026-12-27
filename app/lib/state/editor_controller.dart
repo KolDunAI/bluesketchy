@@ -4997,7 +4997,8 @@ class EditorController extends ChangeNotifier {
     return [
       ('origin', 'Начало координат'),
       for (final d in scene?.datums ?? const <Datum>[])
-        if (d.type == 3) (d.ref, names[d.featureId] ?? 'Точка ${d.featureId}'),
+        if (d.type == 3 && d.ref != 'origin')
+          (d.ref, names[d.featureId] ?? 'Точка ${d.featureId}'),
     ];
   }
 

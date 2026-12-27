@@ -102,6 +102,8 @@ void main() {
     expect(op.values['light'], startsWith('feature:'));
     expect(op.activePick!.key, 'profiles');
     expect(c.pickFaces, isFalse);
+    // начало координат предлагается один раз
+    expect(c.pointChoices.map((x) => x.$1), ['origin']);
     List<String> regions(int id) => [
       for (final p
           in c.pickableSketches.firstWhere((s) => s.sketchId == id).profiles)

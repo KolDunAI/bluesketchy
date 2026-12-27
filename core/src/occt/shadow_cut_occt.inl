@@ -297,7 +297,8 @@ static std::vector<overhang::Tri> scTris(const TopoDS_Shape& s) {
 // A flat bar of thickness `w` along p..q whose plane goes through `through`
 // (seen from there it is only a thin line). `deep`: how far it reaches to both
 // sides of p..q inside that plane.
-static TopoDS_Shape scFin(const gp_Pnt& p, const gp_Pnt& q, const gp_Pnt& through, double w, double deep) {
+static TopoDS_Shape scFin(const gp_Pnt& p, const gp_Pnt& q, const gp_Pnt& through, double w, double deep,
+                          double extP) {
   gp_Vec along(p, q), ray(through, gp_Pnt((p.XYZ() + q.XYZ()) / 2));
   if (along.Magnitude() < 1e-6 || ray.Magnitude() < 1e-6) return TopoDS_Shape();
   along.Normalize();
@@ -305,8 +306,8 @@ static TopoDS_Shape scFin(const gp_Pnt& p, const gp_Pnt& q, const gp_Pnt& throug
   if (n.Magnitude() < 1e-3) n = along.Crossed(std::abs(along.X()) < 0.9 ? gp_Vec(1, 0, 0) : gp_Vec(0, 1, 0));
   n.Normalize();
   gp_Vec side = n.Crossed(along);
-  double len = p.Distance(q) + 2 * w;
-  gp_Pnt o = p.Translated(along * -w + side * -deep + n * (-w / 2));
+  double len = p.Distance(q) + extP + w;
+  gp_Pnt o = p.Translated(along * -extP + side * -deep + n * (-w / 2));
   return BRepPrimAPI_MakeBox(gp_Ax2(o, gp_Dir(n), gp_Dir(along)), len, 2 * deep, w).Shape();
 }
 
@@ -515,13 +516,43 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
               if (d < it.best) it.best = d, it.a = p, it.b = q;
             }
         };
+        // A point well inside a piece, close to `to`: middles between points of its
+        // edges, as deep as the bar is thick or the deepest there is.
+        auto inside = [&](const TopoDS_Shape& s, const std::vector<gp_Pnt>& p, const gp_Pnt& to, gp_Pnt* at) {
+          struct Cand {
+            double cost;
+            gp_Pnt p;
+          };
+          std::vector<Cand> cs;
+          const size_t step = std::max<size_t>(1, p.size() / 40);
+          for (size_t i = 0; i < p.size(); i += step)
+            for (size_t j = i + step; j < p.size(); j += step) {
+              gp_Pnt m((p[i].XYZ() + p[j].XYZ()) / 2);
+              double d = 1e300;
+              for (auto& q : p) d = std::min(d, m.SquareDistance(q));
+              d = std::min(std::sqrt(d), 0.6 * in.barWidth);
+              if (d > 0.05 * in.barWidth) cs.push_back({m.Distance(to) - 20 * d, m});
+            }
+          std::sort(cs.begin(), cs.end(), [](const Cand& x, const Cand& y) { return x.cost < y.cost; });
+          BRepClass3d_SolidClassifier in3(s);
+          for (size_t i = 0; i < cs.size() && i < 120; ++i) {
+            in3.Perform(cs[i].p, 1e-4);
+            if (in3.State() == TopAbs_IN) return *at = cs[i].p, true;
+          }
+          return false;
+        };
         for (size_t i = 0; i < items.size(); ++i) items[i].pts = points(loose[i], 150), update(items[i], held);
         std::vector<TopoDS_Shape> bars;
         for (size_t n = 0; n < items.size(); ++n) {
           Item* pick = nullptr;
           for (auto& it : items)
             if (!it.done && (!pick || it.best < pick->best)) pick = &it;
-          TopoDS_Shape bar = scFin(pick->a, pick->b, L, in.barWidth, 0.5 * L.Distance(pick->a));
+          // The bar ends inside the piece, not past it: near the height of the
+          // light even a short stub draws a long line in the shadow.
+          gp_Pnt end = pick->a;
+          double ext = 0.3 * in.barWidth;
+          if (inside(loose[pick - items.data()], pick->pts, pick->b, &end)) ext = 0;
+          TopoDS_Shape bar = scFin(end, pick->b, L, in.barWidth, 0.5 * L.Distance(end), ext);
           if (!bar.IsNull()) bars.push_back(bar);
           pick->done = true;
           for (auto& it : items)
@@ -566,7 +597,7 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
               have |= std::hypot(q[0] - w[0], q[1] - w[1]) < step && q[2] < w[3] - 0.1 && w[2] < q[3] - 0.1 && q[3] > w[3] - step;
             if (have) continue;
             placed.push_back(w);
-            TopoDS_Shape bar = scFin(world(w[0], w[1], w[2]), world(w[0], w[1], w[3]), L, in.barWidth, 0.6 * in.span);
+            TopoDS_Shape bar = scFin(world(w[0], w[1], w[2]), world(w[0], w[1], w[3]), L, in.barWidth, 0.6 * in.span, in.barWidth);
             if (!bar.IsNull()) bars.push_back(bar);
           }
           if (bars.empty()) break;
