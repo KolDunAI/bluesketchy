@@ -379,13 +379,39 @@ Polyline tessellate(const std::vector<Seg>& segs, double tol) {
   return out;
 }
 
+// Neighbours that share the point j and meet once more: a needle too thin to show in a
+// tessellation. The other meeting mirrors j in the line between the centres (in the
+// perpendicular from the centre for a line).
+static bool meetAgain(const Seg& a, const Seg& b, const Pt& j) {
+  if (a.kind == Seg::Line && b.kind == Seg::Line) return false;
+  Pt o, d;  // the mirror: a point on it and its direction
+  if (a.kind != Seg::Line && b.kind != Seg::Line) {
+    o = {a.cx, a.cy}, d = {b.cx - a.cx, b.cy - a.cy};
+  } else {
+    const Seg &l = a.kind == Seg::Line ? a : b, &r = a.kind == Seg::Line ? b : a;
+    o = {r.cx, r.cy}, d = {l.y0 - l.y1, l.x1 - l.x0};
+  }
+  const double dd = d[0] * d[0] + d[1] * d[1];
+  if (dd < 1e-24) return false;
+  const double t = ((j[0] - o[0]) * d[0] + (j[1] - o[1]) * d[1]) / dd;
+  const Pt q{2 * (o[0] + t * d[0]) - j[0], 2 * (o[1] + t * d[1]) - j[1]};
+  auto inside = [&](const Seg& s) {
+    if (std::min(std::hypot(q[0] - s.x0, q[1] - s.y0), std::hypot(q[0] - s.x1, q[1] - s.y1)) < 1e-9) return false;
+    if (s.kind == Seg::Line) return (q[0] - s.x0) * (q[0] - s.x1) + (q[1] - s.y0) * (q[1] - s.y1) < 0;
+    // On the arc's side of its chord.
+    const double side = (s.x1 - s.x0) * (q[1] - s.y0) - (s.y1 - s.y0) * (q[0] - s.x0);
+    return s.ccw ? side < 0 : side > 0;
+  };
+  return inside(a) && inside(b);
+}
+
 std::vector<int> crossingContours(const std::vector<Contour>& c, double gap) {
   struct Piece { Pt a, b; int c, k, n; double s, len; };  // s: way along the contour, len: all of it
   std::vector<Piece> v;
-  double x0 = 1e300, y0 = 1e300, sum = 0;
+  double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300, sum = 0;
   for (int i = 0; i < (int)c.size(); ++i) {
     if (c[i].open) continue;
-    auto t = tessellate(c[i].segs, gap);
+    auto t = tessellate(c[i].segs, gap * 0.03);  // finer than what is looked for below
     if (t.size() > 1 && dist(t.front(), t.back()) < 1e-9) t.pop_back();
     const int n = (int)t.size();
     double way = 0, len = 0;
@@ -393,10 +419,13 @@ std::vector<int> crossingContours(const std::vector<Contour>& c, double gap) {
     for (int k = 0; k < n; ++k) {
       v.push_back({t[k], t[(k + 1) % n], i, k, n, way, len});
       way += dist(t[k], t[(k + 1) % n]);
-      x0 = std::min(x0, t[k][0]), y0 = std::min(y0, t[k][1]), sum += dist(t[k], t[(k + 1) % n]);
+      x0 = std::min(x0, t[k][0]), y0 = std::min(y0, t[k][1]), x1 = std::max(x1, t[k][0]), y1 = std::max(y1, t[k][1]), sum += dist(t[k], t[(k + 1) % n]);
     }
   }
   if (v.empty()) return {};
+  // Points this close are one vertex for the sketch (Sketch::regions, with a margin).
+  const double one = 3e-6 * std::hypot(x1 - x0, y1 - y0);
+  gap = std::max(gap, one);
   const double cell = std::max(sum / v.size() * 1.5, gap * 4);
   std::unordered_map<int64_t, std::vector<int>> grid;
   auto range = [&](const Piece& p, auto&& f) {
@@ -410,6 +439,11 @@ std::vector<int> crossingContours(const std::vector<Contour>& c, double gap) {
       }
   };
   std::set<int> bad;
+  for (int i = 0; i < (int)c.size(); ++i) {
+    const auto& g = c[i].segs;
+    for (size_t k = 0; !c[i].open && g.size() > 1 && k < g.size(); ++k)
+      if (meetAgain(g[k], g[(k + 1) % g.size()], {g[k].x1, g[k].y1})) bad.insert(i);
+  }
   for (int i = 0; i < (int)v.size(); ++i) {
     const Piece& p = v[i];
     range(p, [&](int64_t key) {
@@ -427,7 +461,7 @@ std::vector<int> crossingContours(const std::vector<Contour>& c, double gap) {
         if (p.c == q.c) {  // near along the contour is near, that is no meeting
           const Piece &u = p.k < q.k ? p : q, &w = p.k < q.k ? q : p;
           const double on = w.s - u.s - dist(u.a, u.b), back = w.len - w.s - dist(w.a, w.b) + u.s;
-          lim = std::min({gap * 0.05, on * 0.01, back * 0.01});
+          lim = std::min({std::max(gap * 0.05, one), on * 0.01, back * 0.01});
         }
         if (cross || toLine(p.a, q.a, q.b) < lim || toLine(p.b, q.a, q.b) < lim || toLine(q.a, p.a, p.b) < lim ||
             toLine(q.b, p.a, p.b) < lim)
