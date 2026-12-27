@@ -21,6 +21,7 @@ import 'package:bluesketch/model/model_view.dart';
 import 'package:bluesketch/state/app_settings.dart';
 import 'package:bluesketch/state/editor_controller.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -324,6 +325,32 @@ void main() {
     expect(c.paintRules.last.to, isNull);
     expect(c.paintRules, hasLength(4));
     expect(find.textContaining('Смен материала'), findsOneWidget);
+    // протяжка по полю меняет число: мышью и пальцем, в любом месте поля
+    final from = find.widgetWithText(TextField, 'От, мм');
+    final to = find.widgetWithText(TextField, 'До, мм');
+    String text(Finder f) => t.widget<TextField>(f).controller!.text;
+    await t.ensureVisible(from);
+    await t.pumpAndSettle();
+    await t.drag(from, const Offset(40, 0), kind: PointerDeviceKind.mouse);
+    await t.pumpAndSettle();
+    expect(double.parse(text(from)), inInclusiveRange(4.5, 5.0));
+    await t.enterText(from, '4');
+    await t.drag(from, const Offset(-60, 0));
+    await t.pumpAndSettle();
+    expect(double.parse(text(from)), inInclusiveRange(2.5, 3.5));
+    // пустое «До» начинается с верха модели (10 мм)
+    await t.drag(to, const Offset(-60, 0));
+    await t.pumpAndSettle();
+    expect(double.parse(text(to)), inInclusiveRange(1, 9.9));
+    // касание по-прежнему ставит курсор, формула не трогается
+    await t.tap(to);
+    await t.pumpAndSettle();
+    expect(t.widget<EditableText>(find.descendant(of: to, matching: find.byType(EditableText))).focusNode.hasFocus, isTrue);
+    await t.enterText(to, 'h/2');
+    await t.drag(to, const Offset(60, 0));
+    await t.pumpAndSettle();
+    expect(text(to), 'h/2');
+    await t.enterText(to, '');
     // ошибка формулы видна, правила прежние
     await t.enterText(find.widgetWithText(TextField, 'От, мм'), 'нет_такого');
     await tap(apply);

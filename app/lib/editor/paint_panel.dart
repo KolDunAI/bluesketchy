@@ -5,6 +5,7 @@ import '../core/core_api.dart';
 import '../state/editor_controller.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
+import '../widgets/scrub.dart';
 
 /// Готовые цвета: обычные пластики для печати.
 const kPaintColors = <(int, String)>[
@@ -196,14 +197,18 @@ class _PaintPanelState extends State<PaintPanel> {
             if (height) ...[
               Row(
                 children: [
-                  Expanded(child: _heightField(_from, 'От, мм', 'от стола')),
+                  Expanded(
+                    child: _heightField(_from, 'От, мм', 'от стола', top: false),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: _heightField(_to, 'До, мм', 'до верха')),
+                  Expanded(
+                    child: _heightField(_to, 'До, мм', 'до верха', top: true),
+                  ),
                 ],
               ),
               const SizedBox(height: 4),
               Text(
-                'Число или формула с параметрами. Кнопка в поле берёт высоту выбранной грани.',
+                'Число или формула с параметрами. Число меняется протяжкой по полю влево и вправо. Кнопка в поле берёт высоту выбранной грани.',
                 style: hint,
               ),
             ] else if (kind != PaintKind.all)
@@ -263,8 +268,32 @@ class _PaintPanelState extends State<PaintPanel> {
     );
   }
 
-  Widget _heightField(TextEditingController t, String label, String empty) =>
-      TextField(
+  /// Верх или низ модели по Z: с него начинается протяжка в пустом поле.
+  double _modelZ(bool top) {
+    double? z;
+    for (final b in c.scene?.bodies ?? const <BodyMesh>[]) {
+      for (var i = 2; i < b.positions.length; i += 3) {
+        final v = b.positions[i];
+        if (z == null || (top ? v > z : v < z)) z = v;
+      }
+    }
+    return z ?? 0;
+  }
+
+  Widget _heightField(
+    TextEditingController t,
+    String label,
+    String empty, {
+    required bool top,
+  }) =>
+      ScrubArea(
+        overField: true,
+        value: () => t.text.trim().isEmpty ? _mm(_modelZ(top)) : t.text,
+        onChanged: (v) => t.value = TextEditingValue(
+          text: v,
+          selection: TextSelection.collapsed(offset: v.length),
+        ),
+        child: TextField(
         controller: t,
         decoration: InputDecoration(
           labelText: label,
@@ -279,7 +308,8 @@ class _PaintPanelState extends State<PaintPanel> {
           ),
         ),
         onSubmitted: (_) => c.paintHeight(_from.text, _to.text, _rgb),
-      );
+      ),
+    );
 
   Widget _rule(List<PaintRule> rules, int i, GlassPalette p, TextStyle hint) {
     final r = rules[i];
