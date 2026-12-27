@@ -53,6 +53,32 @@ struct ViewResult {
   double bbox[4] = {0, 0, 0, 0};  // u0 v0 u1 v1 of visible geometry
 };
 
+// Cutting a body with light (shadow_cut_occt.inl, docs/ffi-api.md, "Вырез тенью").
+struct ShadowCutIn {
+  ShapeP body;
+  ShapeP faces;               // planar faces of the chosen areas, in `plane`
+  Frame plane;                // the shadow falls here
+  double light[3] = {0, 0, 0};
+  bool around = true;         // true: the areas stay dark, everything around them is cut; false: the areas are cut
+  double keepLo[3] = {0, 0, 0}, keepHi[3] = {0, 0, 0};  // margins of the body's box that stay whole
+  enum Loose { Keep, Bridge, Remove } loose = Bridge;  // pieces that would fall out
+  enum Hang { Ignore, Supports, Bars } hang = Supports;  // overhangs the cut leaves
+  double barWidth = 0.8;       // bridges and bars, mm
+  double crumb = 0.2;          // pieces smaller than this (mm3) are dropped
+  double up[3] = {0, 0, 1};    // print direction
+  double angle = 0.7853981633974483, span = 5, gap = 0.2;
+  bool wasteOnly = false;      // preview: only what the light takes away
+  std::string tag;
+};
+struct ShadowCutOut {
+  ShapeP body;                 // wasteOnly: the removed part
+  ShapeP supports;             // break-away supports, nullptr = none
+  bool nothing = false;        // no ray of the area meets the body
+  double removed = 0;          // mm3
+  int bridged = 0, dropped = 0, loose = 0;  // pieces tied, removed, still loose
+  int hanging = 0, supportCount = 0, bars = 0;
+};
+
 class Kernel {
  public:
   virtual ~Kernel() = default;
@@ -183,6 +209,8 @@ class Kernel {
   // Watertight STL of several shapes. scale: mm -> file units. progress(0..1) returns false to cancel.
   virtual bool writeStl(const std::vector<ShapeP>& shapes, const std::string& path, bool binary, double linDefl,
                         double angDefl, double scale, const std::function<bool(double)>& progress, std::string* err) = 0;
+  // Cuts `body` along the light rays so that its shadow takes the shape of `faces`.
+  virtual bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) = 0;
 };
 
 }  // namespace bs::geom

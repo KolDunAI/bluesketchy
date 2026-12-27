@@ -245,7 +245,7 @@ void Solver::build(const std::vector<Target>* targets, int64_t turning) {
     double* x = param(e.x);
     double* y = param(e.y);
     pts_[id] = std::make_unique<GCS::Point>(x, y);
-    if (!e.external) {
+    if (!e.external && !e.picture) {
       unknowns_.push_back(x);
       unknowns_.push_back(y);
     }
@@ -265,7 +265,7 @@ void Solver::build(const std::vector<Target>* targets, int64_t turning) {
         auto c = std::make_unique<GCS::Circle>();
         c->center = *point(e.pts[0]);
         c->rad = param(e.r);
-        if (!e.external) unknowns_.push_back(c->rad);
+        if (!e.external && !e.picture) unknowns_.push_back(c->rad);
         circles_[id] = std::move(c);
         break;
       }
@@ -279,7 +279,7 @@ void Solver::build(const std::vector<Target>* targets, int64_t turning) {
         while (a1 <= a0) a1 += kTwoPi;
         a->startAngle = param(a0);
         a->endAngle = param(a1);
-        if (!e.external) {
+        if (!e.external && !e.picture) {
           unknowns_.push_back(a->rad);
           unknowns_.push_back(a->startAngle);
           unknowns_.push_back(a->endAngle);
@@ -870,7 +870,7 @@ bool Solver::addConstraint(const Constraint& c, int tag) {
 
 void Solver::writeBack() {
   for (auto& [id, e] : sk_.ents_) {
-    if (e.external || passive_.count(id)) continue;
+    if (e.external || e.picture || passive_.count(id)) continue;
     if (e.type == Point) {
       auto* p = point(id);
       e.x = *p->x;
@@ -914,6 +914,29 @@ void Solver::writeBack() {
 }
 
 void Solver::choosePassive(const std::vector<Target>* targets) {
+  if (!sk_.pics_.empty()) {
+    // Contours of pictures never move: only what something refers to has to be there at all.
+    std::set<int64_t> used;
+    auto use = [&](int64_t id) {
+      const Entity* e = sk_.entity(id);
+      if (!e || !e->picture) return;
+      used.insert(id);
+      for (int64_t p : pointsOf(*e)) used.insert(p);
+    };
+    for (auto& [cid, c] : sk_.cons_)
+      for (int k = 0; k < c.nrefs; ++k) use(c.refs[k]);
+    for (auto& [pid, p] : sk_.pats_) {
+      use(p.center);
+      for (auto* v : {&p.src, &p.anchors})
+        for (int64_t id : *v) use(id);
+      for (auto& c : p.copies)
+        for (int64_t id : c) use(id);
+    }
+    if (targets)
+      for (auto& t : *targets) use(t.entity);
+    for (auto& [id, e] : sk_.ents_)
+      if (e.picture && !used.count(id)) passive_.insert(id);
+  }
   if (sk_.pats_.empty()) return;
   // Everything something else refers to stays in the system.
   std::set<int64_t> pinned;
@@ -1068,6 +1091,10 @@ void Solver::diagnose(SolveInfo* info) {
     return p && !free.count(p->x) && !free.count(p->y);
   };
   for (auto& [id, e] : sk_.ents_) {
+    if (e.picture) {
+      info->fullyConstrained.insert(id);
+      continue;
+    }
     if (passive_.count(id)) continue;  // decided below from the source
     bool full = true;
     switch (e.type) {

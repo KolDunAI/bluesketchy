@@ -220,6 +220,8 @@ class EditorCommands {
     this.onDrawing,
     this.onExportStl,
     this.onExport3mf,
+    this.onPicture,
+    this.onImage,
     this.onModelText,
     this.onProjectFile,
     this.onCycleDisplay,
@@ -262,6 +264,46 @@ class EditorCommands {
   final VoidCallback? onDrawing;
   final VoidCallback? onExportStl;
   final VoidCallback? onExport3mf;
+
+  /// Картинка в чертёж; id — настроить уже вставленную (0 — новая).
+  final void Function(int picture)? onPicture;
+
+  /// Фото на плоскость как образец.
+  final VoidCallback? onImage;
+
+  Command get picture => Command(
+    id: 'picture',
+    label: 'Картинка в чертёж',
+    icon: Icons.image_search,
+    keyLabel: 'Shift+P',
+    keys: const [SingleActivator(LogicalKeyboardKey.keyP, shift: true)],
+    run: onPicture == null || (!sketch && c.inOperation)
+        ? null
+        : () => onPicture!(0),
+  );
+
+  Command get editPicture => Command(
+    id: 'editPicture',
+    label: 'Изменить картинку',
+    icon: Icons.tune,
+    run: onPicture == null || c.selectedPicture == null
+        ? null
+        : () => onPicture!(c.selectedPicture!.id),
+  );
+
+  Command get unlinkPicture => Command(
+    id: 'unlinkPicture',
+    label: 'Сделать линии картинки обычными',
+    icon: Icons.link_off,
+    run: c.selectedPicture == null ? null : c.unlinkSelectedPicture,
+  );
+
+  Command get image => Command(
+    id: 'image',
+    label: 'Фото на плоскость',
+    icon: Icons.add_photo_alternate_outlined,
+    run: onImage == null || sketch || c.inOperation ? null : onImage,
+  );
 
   /// Текстовое описание модели (история, параметры, чертежи).
   final VoidCallback? onModelText;
@@ -1153,6 +1195,12 @@ class EditorCommands {
       spec(FeatureType.coil, 'coil', 'Пружина', TablerIcons.spiral);
   Command get pipe =>
       spec(FeatureType.pipe, 'pipe', 'Труба', TablerIcons.route);
+  Command get shadowCut => spec(
+    FeatureType.shadowCut,
+    'shadowCut',
+    'Вырез тенью',
+    TablerIcons.shadow,
+  );
 
   /// Источник света: вид и типовая деталь (0.32).
   Command light(
@@ -1260,8 +1308,10 @@ class EditorCommands {
       final sel = sketches.where((f) => f.id == c.selectedFeature).firstOrNull;
       final id =
           sel?.id ?? (c.lastSketchId != 0 ? c.lastSketchId : sketches.last.id);
-      final profs = c.doc.sketchProfiles(id);
-      start(id, profs.map((p) => p.id).toSet());
+      start(
+        id,
+        EditorController.defaultRegions(id, c.doc.sketchProfiles(id)),
+      );
     };
   }
 
@@ -1426,6 +1476,7 @@ class EditorCommands {
             variant('Окружность', circleTools),
             variant('Дуга', arcTools),
             dimension,
+            picture,
           ],
           sections: [
             MenuSection([
@@ -1466,6 +1517,7 @@ class EditorCommands {
                 project,
                 projectAll,
               ]),
+              e(picture),
             ]),
             MenuSection([e(dimension)]),
           ],
@@ -1483,6 +1535,8 @@ class EditorCommands {
               e(construction),
               e(editPattern),
               e(unlinkPattern),
+              e(editPicture),
+              e(unlinkPicture),
               e(delete),
             ]),
           ],
@@ -1632,8 +1686,9 @@ class EditorCommands {
         'Свет',
         Icons.light_mode_outlined,
         tab: 'Тело',
-        featured: [lightLed, lightCandle, lightBody, lightView],
+        featured: [lightLed, lightCandle, lightBody, lightView, shadowCut],
         sections: [
+          MenuSection([e(shadowCut)]),
           MenuSection([
             e(lightLed),
             for (final (id, label) in const [
@@ -1682,8 +1737,9 @@ class EditorCommands {
         'Вставить',
         Icons.input,
         tab: 'Тело',
-        featured: [drawing, exportStl],
+        featured: [picture, drawing, exportStl],
         sections: [
+          MenuSection([e(picture), e(image)]),
           MenuSection([
             e(st('import', 'Импорт STL или STEP', TablerIcons.file_import)),
           ]),
@@ -1709,6 +1765,7 @@ class EditorCommands {
     browser,
     if (onAgent != null) agent,
     parameters,
+    picture,
     if (sketch) ...[
       tool(SketchTool.select, key: 'S', k: LogicalKeyboardKey.keyS),
       tool(SketchTool.line, key: 'L', k: LogicalKeyboardKey.keyL),

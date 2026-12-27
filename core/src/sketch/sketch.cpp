@@ -73,6 +73,11 @@ struct Sketch::Drag {
   json saved;
   std::vector<Solver::Target> targets;
   std::vector<std::array<double, 2>> offsets;
+  // With a picture in the selection everything goes by the same distance and the solver settles
+  // the rest: a picture is nothing it could pull at.
+  std::set<int64_t> pictures;
+  std::map<int64_t, std::array<double, 2>> base;  // where the moved points started
+  std::array<double, 2> from{0, 0}, by{0, 0};
 };
 
 Sketch::Sketch(ParamTable* params, int64_t owner, IdAlloc alloc)
@@ -385,6 +390,7 @@ void Sketch::eraseRaw(const std::set<int64_t>& del) {
   }
   patternsOnDelete(del);
   for (int64_t id : del) ents_.erase(id);
+  dropEmptyPictures();
   touch();
 }
 
@@ -880,6 +886,7 @@ Status Sketch::addSingleConstraint(int32_t type, const std::vector<int64_t>& ref
   std::vector<int64_t> refs;
   Status s = validateRefs(type, refsIn, &refs);
   if (!s.ok()) return s;
+  if (onlyPictures(refs)) return Status::Err(BS_ERR_INVALID_ARG, "Контуры картинки закреплены. Чтобы менять линии по одной, сделайте их обычными");
   pushUndo();
   Constraint c;
   c.id = newId();
@@ -902,6 +909,7 @@ Status Sketch::addDimension(int32_t type, const std::vector<int64_t>& refsIn, co
   std::vector<int64_t> refs;
   Status s = validateRefs(type, refsIn, &refs);
   if (!s.ok()) return s;
+  if (onlyPictures(refs)) driving = false;  // it can only be measured
   Constraint c;
   c.id = newId();
   c.type = type;
@@ -974,6 +982,8 @@ Status Sketch::setDimensionDriving(int64_t cid, bool driving) {
   auto it = cons_.find(cid);
   if (it == cons_.end() || !it->second.isDimension()) return Status::Err(BS_ERR_NOT_FOUND, "Размер не найден");
   if (it->second.driving == driving) return Status::Ok();
+  if (driving && onlyPictures({it->second.refs.begin(), it->second.refs.begin() + it->second.nrefs}))
+    return Status::Err(BS_ERR_INVALID_ARG, "Контуры картинки закреплены. Чтобы менять линии по одной, сделайте их обычными");
   pushUndo();
   Constraint c = it->second;
   if (!driving) {
@@ -1248,6 +1258,20 @@ Status Sketch::dragBegin(const std::vector<int64_t>& ids, double x, double y) {
   if (ids.empty()) return Status::Err(BS_ERR_INVALID_ARG, "Нечего перетаскивать");
   auto d = std::make_unique<Drag>();
   d->saved = stateJson();
+  d->pictures = picturesOf(ids);
+  if (!d->pictures.empty()) {
+    std::vector<int64_t> all = ids;
+    wholePictures(all);
+    for (int64_t id : all) {
+      const Entity* e = entity(id);
+      if (!e || e->external) continue;
+      if (e->type == Point) d->base[id] = {e->x, e->y};
+      for (int64_t p : pointsOf(*e)) d->base[p] = {ents_[p].x, ents_[p].y};
+    }
+    d->from = {x, y};
+    drag_ = std::move(d);
+    return Status::Ok();
+  }
   std::set<int64_t> pointsToMove;
   bool edgeDrag = false;
   for (int64_t id : ids) {
@@ -1283,6 +1307,20 @@ Status Sketch::dragBegin(const std::vector<int64_t>& ids, double x, double y) {
 
 Status Sketch::dragMove(double x, double y) {
   if (!drag_) return Status::Err(BS_ERR_STATE, "Перетаскивание не начато");
+  if (!drag_->pictures.empty()) {
+    const auto before = ents_;
+    drag_->by = {x - drag_->from[0], y - drag_->from[1]};
+    for (auto& [id, p] : drag_->base) ents_[id].x = p[0] + drag_->by[0], ents_[id].y = p[1] + drag_->by[1];
+    SolveInfo info = info_;
+    if (!cons_.empty() && !runSolve(&info, false)) {
+      ents_ = before;
+      return Status::Err(BS_ERR_SOLVE_FAILED, "Не удалось решить");
+    }
+    info_.ms = info.ms;
+    refreshDimensionValues();
+    touch();
+    return Status::Ok();
+  }
   for (size_t i = 0; i < drag_->targets.size(); ++i)
     drag_->solver->setTarget(i, x + drag_->offsets[i][0], y + drag_->offsets[i][1]);
   SolveInfo info = info_;
@@ -1307,8 +1345,11 @@ Status Sketch::dragMove(double x, double y) {
 Status Sketch::dragEnd(bool commit) {
   if (!drag_) return Status::Err(BS_ERR_STATE, "Перетаскивание не начато");
   json saved = std::move(drag_->saved);
+  const auto pictures = drag_->pictures;
+  const auto by = drag_->by;
   drag_.reset();
   if (commit) {
+    for (int64_t p : pictures) placePicture(p, by[0], by[1], 0, 0, 0, 1);
     undo_.push_back(std::move(saved));
     redo_.clear();
     solve();
@@ -1360,6 +1401,7 @@ const bs_sk_snapshot* Sketch::snapshot() {
     if (e.construction || (owner && owner->construction)) s.flags |= BS_SKE_CONSTRUCTION;
     if (info_.fullyConstrained.count(id)) s.flags |= BS_SKE_FULLY_CONSTRAINED;
     if (e.external) s.flags |= BS_SKE_EXTERNAL;
+    if (e.picture) s.flags |= BS_SKE_PICTURE;
     if (e.broken || (owner && owner->broken)) s.flags |= BS_SKE_BROKEN;
     if (e.passive || (owner && owner->passive)) s.flags |= BS_SKE_PASSIVE;
     if (conflictEnts.count(id)) s.flags |= BS_SKE_CONFLICT;
@@ -1505,7 +1547,10 @@ bool Sketch::redo() {
 
 json Sketch::toJson() const {
   json ents = json::array();
+  std::set<int64_t> packed;
+  json pictures = pics_.empty() ? json() : picturesToJson(&packed);
   for (auto& [id, e] : ents_) {
+    if (packed.count(id)) continue;
     json j = {{"id", id}, {"type", etypeName(e.type)}};
     if (e.construction) j["construction"] = true;
     if (e.external) j["external"] = true;
@@ -1513,6 +1558,8 @@ json Sketch::toJson() const {
     if (e.broken) j["broken"] = true;
     if (e.passive) j["passive"] = true;
     if (e.parent) j["parent"] = e.parent;
+    if (e.picture) j["picture"] = e.picture;
+    if (e.side) j["side"] = e.side;
     switch (e.type) {
       case Point: j["x"] = e.x; j["y"] = e.y; break;
       case Line: j["pts"] = {e.pts[0], e.pts[1]}; break;
@@ -1552,6 +1599,7 @@ json Sketch::toJson() const {
     cons.push_back(j);
   }
   json r = {{"entities", ents}, {"constraints", cons}};
+  if (!pics_.empty()) r["pictures"] = std::move(pictures);
   if (!pats_.empty()) {
     json pa = json::array();
     for (auto& [id, p] : pats_) {
@@ -1588,7 +1636,9 @@ Status Sketch::fromJson(const json& j) {
   ents_.clear();
   cons_.clear();
   pats_.clear();
+  pics_.clear();
   try {
+    if (j.contains("pictures")) picturesFromJson(j["pictures"]);
     for (auto& je : j.at("entities")) {
       Entity e;
       e.id = je.at("id").get<int64_t>();
@@ -1599,6 +1649,8 @@ Status Sketch::fromJson(const json& j) {
       e.broken = je.value("broken", false);
       e.passive = je.value("passive", false);
       e.parent = je.value("parent", (int64_t)0);
+      e.picture = je.value("picture", (int64_t)0);
+      e.side = je.value("side", (int8_t)0);
       e.x = je.value("x", 0.0);
       e.y = je.value("y", 0.0);
       e.r = je.value("r", 0.0);

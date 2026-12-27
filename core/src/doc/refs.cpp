@@ -194,6 +194,11 @@ int refResolves(RefCtx& c, const std::string& ref) {
     const FIn& s = *it->second;
     int64_t eid;
     if (isInt(rest, &eid)) return s.lines.count(eid) || s.arcs.count(eid) || s.points.count(eid) ? 1 : 0;
+    if (rest.rfind("picture:", 0) == 0) {
+      for (auto& r : s.regions)
+        if (r.material && "picture:" + std::to_string(r.picture) == rest) return 1;
+      return 0;
+    }
     return findRegion(s, rest) ? 1 : 0;
   }
   const char* kind = ref.rfind("face:", 0) == 0 ? "face" : ref.rfind("edge:", 0) == 0 ? "edge" : "vertex";

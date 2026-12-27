@@ -10,6 +10,7 @@
 #include "bluesketch.h"
 #include "doc/compute_cache.h"
 #include "doc/document.h"
+#include "image/image.h"
 #include "io/bsk.h"
 #include "io/threemf.h"
 #include "light/shadow.h"
@@ -165,6 +166,14 @@ int32_t withCommittedSketch(bs_doc* doc, int64_t fid, F&& fn) {
 }
 
 }  // namespace
+
+struct bs_image {
+  std::shared_ptr<img::Image> img;
+  // The last trace: putting a picture into the sketch right after its preview costs nothing.
+  std::mutex mu;
+  std::string key;
+  img::Result last;
+};
 
 extern "C" {
 
@@ -1599,5 +1608,7 @@ BS_API int32_t bs_light_tracer_start(bs_light_tracer* t, const bs_gpu_view* view
 BS_API int32_t bs_job_cancel(int64_t job_id) {
   return Document::cancelJob(job_id) ? ok() : fail(BS_ERR_NOT_FOUND, "Задача не найдена или уже завершена");
 }
+
+#include "capi_image.inc"
 
 }  // extern "C"

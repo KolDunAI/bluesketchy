@@ -627,7 +627,8 @@ void main() {
     await t.tap(find.text('Прямоугольник').last);
     await t.pumpAndSettle();
     expect(find.byWidgetPredicate((w) => w is MenuItemButton), findsWidgets);
-    await t.tapAt(const Offset(640, 700));
+    // мимо меню: оно длинное, почти до низа окна
+    await t.tapAt(const Offset(900, 700));
     await t.pumpAndSettle();
     // верхняя панель и боковая одновременно (замечание после теста)
     c.cancelTool();

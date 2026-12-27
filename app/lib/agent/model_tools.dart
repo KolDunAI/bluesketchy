@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../core/core_api.dart';
+import '../picture/picture_file.dart';
 import 'mcp_server.dart';
 import 'model_guide.dart';
 import 'model_render.dart';
@@ -30,6 +31,10 @@ abstract class ModelToolHost {
 
   /// Папка для файлов, которые агент сохраняет (STL).
   Future<String> outputDir();
+  BlueSketchCore get core;
+
+  /// Файл картинки; вне папки агента — с разрешения пользователя.
+  Future<Uint8List> readPicture(String path);
 }
 
 String agentErrorText(Object e) => switch (e) {
@@ -161,7 +166,15 @@ class ModelTools {
   ];
 
   static List<Map<String, Object?>> _profiles(List<SkProfile> ps) => [
+    // у картинки областей сотни: одной ссылкой на весь её материал
+    for (final k in {for (final p in ps) if (p.picture != 0) (p.id.split('/').first, p.picture)})
+      {
+        'id': '${k.$1}/picture:${k.$2}',
+        'area': _r(ps.where((p) => p.picture == k.$2 && p.material).fold(0, (a, p) => a + p.area)),
+        'parts': ps.where((p) => p.picture == k.$2 && p.material).length,
+      },
     for (final p in ps)
+      if (p.picture == 0)
       {
         'id': p.id,
         'area': _r(p.area),
@@ -179,8 +192,10 @@ class ModelTools {
   static Map<String, Object?> _sketch(SkSnapshot snap, List<SkDimensionText> dims, {int cap = 400}) {
     final dm = {for (final d in dims) d.id: d};
     final ents = <String>[], cons = <String>[];
+    final picture = snap.entities.where((e) => e.picture && e.isCurve).length;
+    if (picture > 0) ents.add('контуры картинок: линий и дуг $picture, двигаются только целиком');
     for (final e in snap.entities) {
-      if (e.id < 0) continue;
+      if (e.id < 0 || e.picture) continue;
       final g = e.g;
       if (e.type == SkEntityType.point && (e.merged || e.dependent)) continue;
       String p(int k) => k < e.pts.length ? 'p${e.pts[k]}' : 'p?';
@@ -550,7 +565,7 @@ class ModelTools {
       if (a['name'] != null) d.renameFeature(id, '${a['name']}');
       if (type != FeatureType.sketch && a['hide_sketches'] != false && d.supportsVisibility) {
         // использованные скетчи не закрывают модель
-        final used = {for (final m in RegExp(r'sketch:(\d+)/region').allMatches(jsonEncode(params))) int.parse(m[1]!)};
+        final used = {for (final m in RegExp(r'sketch:(\d+)/(?:region|picture)').allMatches(jsonEncode(params))) int.parse(m[1]!)};
         for (final k in used) {
           d.setFeatureVisible(k, false);
         }
@@ -677,6 +692,77 @@ class ModelTools {
       return d;
     });
     return _sketchReply(d, id, res, a['render'] == true);
+  }
+
+  Future<McpResult> _picture(Map<String, Object?> a) async {
+    final PictureFile f;
+    if (a['svg'] case final String text) {
+      f = PictureFile('${a['name'] ?? 'Картинка'}', utf8.encode(text));
+      if (!f.svg) _bad('svg: это не текст SVG');
+    } else if (a['path'] case final String path) {
+      f = await PictureFile.read(path, await host.readPicture(path));
+    } else {
+      _bad('нужен path (файл картинки) или svg (текст)');
+    }
+    final o = _map(a['options'] ?? const {}, 'options');
+    if (a['plane'] != null && a['as_reference'] == true) {
+      final pic = await f.open(host.core);
+      final aspect = pic.info.aspect;
+      pic.close();
+      late int id;
+      final d = _edit('Фото агента', group: true, (d) {
+        d.setEntry(f.source, f.bytes);
+        id = d.addFeature(FeatureType.image, {
+          'source': f.source,
+          'aspect': aspect,
+          'plane': '${a['plane']}',
+          'width': switch (o['width']) { num v => '$v mm', String v => v, _ => '100 mm' },
+        });
+        return d;
+      });
+      return _after(d, id: id, extra: {'id': id});
+    }
+    final pic = await f.open(host.core);
+    try {
+      final h = pic.info.hints;
+      final options = {
+        'method': h['method'] ?? 'tone',
+        'invert': h['invert'] == true,
+        'name': f.name,
+        'source': f.source,
+        ...o,
+      };
+      // в фоне: вставка возьмёт готовые контуры и не остановит окно
+      final t = await pic.trace(options);
+      late int id, picture;
+      final d = _edit('Картинка агента', (d) {
+        final old = a['sketch_id'];
+        id = old != null ? _int(old, 'sketch_id') : d.addFeature(FeatureType.sketch, {'plane': '${a['plane'] ?? 'origin/xy'}'});
+        final s = d.openSketch(id);
+        var ok = false;
+        try {
+          picture = s.setPicture(pic, options, replace: _int(a['replace'] ?? 0, 'replace'));
+          ok = true;
+        } finally {
+          s.close(commit: ok);
+          if (!ok && old == null) d.deleteFeature(id);
+        }
+        if (d.getEntry(f.source) == null) d.setEntry(f.source, f.bytes);
+        return d;
+      });
+      return await _sketchReply(d, id, {
+        'sketch_id': id,
+        'picture': picture,
+        'profile': 'sketch:$id/picture:$picture',
+        'size': _rl([(options['width'] as num? ?? 100).toDouble(), (options['width'] as num? ?? 100) / pic.info.aspect]),
+        'options': options,
+        'pieces': t.pieces,
+        'edges': t.edges,
+        if (t.pieces > 1) 'note': 'Частей ${t.pieces}: без перемычек (bridges.auto) они не соединены',
+      }, a['render'] != false);
+    } finally {
+      pic.close();
+    }
   }
 
   Future<McpResult> _setParam(Map<String, Object?> a) {
@@ -1015,6 +1101,31 @@ class ModelTools {
       },
       _action,
       required: ['id', 'action'],
+    ),
+    McpTool(
+      'insert_picture',
+      'Картинка (path — файл PNG/JPEG/WebP/SVG…, или svg — текст SVG) в чертёж контурами: в sketch_id или в новый чертёж на '
+          'plane. Ответ: profile — ссылка на всю картинку для extrude, pieces — сколько частей не соединены. '
+          'replace — id картинки, вместо которой вставить. as_reference=true — положить фото на plane образцом, без контуров.',
+      {
+        'path': _s,
+        'svg': _s,
+        'name': _s,
+        'plane': _s,
+        'sketch_id': _i,
+        'replace': _i,
+        'as_reference': _b,
+        'options': {
+          'type': 'object',
+          'description':
+              'method tone|local|lines|subject (фото), threshold 0..1 или -1 (подобрать), invert, smooth, width мм, '
+              'tolerance мм, speck мм, part all|outer|inner, frame {margin,corner,shape rect|round} — пластина с вырезом, '
+              'toggles [[x,y]] — включить/выключить области, bridges {auto,per_piece 1|2,width,list [[x1,y1,x2,y2]]}, '
+              'x, y, angle — место в чертеже. Координаты мм от центра картинки, Y вверх.',
+        },
+        'render': _b,
+      },
+      _picture,
     ),
     McpTool(
       'set_parameter',

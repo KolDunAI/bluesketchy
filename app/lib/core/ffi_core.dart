@@ -678,7 +678,7 @@ class FfiCore implements BlueSketchCore {
   }
 
   /// major*100 + minor, с которыми собраны эти привязки.
-  static const kApiMajorMinor = 31;
+  static const kApiMajorMinor = 35;
 
   final _Bs _b;
   final _events = StreamController<CoreEvent>.broadcast();
@@ -784,6 +784,23 @@ class FfiCore implements BlueSketchCore {
 
   @override
   void trimMemory(int level) => _b.trimMemory(level);
+
+  late final _pic = _PicFns(DynamicLibrary.open(_libPath));
+
+  @override
+  CorePicture openSvg(Uint8List text) => _with((s) {
+        final buf = s.alloc<Uint8>(text.length + 1);
+        buf.asTypedList(text.length).setAll(0, text);
+        return _FfiPicture(this, _pic.openSvg(buf.cast(), text.length));
+      });
+
+  @override
+  CorePicture openPixels(Uint8List rgba, int width, int height) => _with((s) {
+        if (rgba.length < width * height * 4) throw ArgumentError('rgba');
+        final buf = s.alloc<Uint8>(rgba.length + 1);
+        buf.asTypedList(rgba.length).setAll(0, rgba);
+        return _FfiPicture(this, _pic.openRgba(buf, width, height));
+      });
 
   @override
   CoreDocument newDocument({String? name, String units = 'mm'}) {
@@ -1175,6 +1192,15 @@ class FfiDocument implements CoreDocument {
       });
 
   @override
+  List<PlacedImage> images({Map<String, Object?>? params, int feature = 0}) => _with((s) {
+        final p = s.str(params == null ? null : jsonEncode(params));
+        return [
+          for (final j in (_core._outJson((o) => _core._pic.images(_h, p, feature, o)) as List? ?? const []))
+            PlacedImage.fromJson((j as Map).cast())
+        ];
+      });
+
+  @override
   void setEntry(String name, Uint8List? data) => _with((s) {
         if (data == null) {
           _core._check(_b.docSetEntry(_h, s.str(name), nullptr, 0));
@@ -1463,6 +1489,22 @@ class FfiSketchSession implements SketchSession {
         _check(f(out));
         return List<int>.generate(n, (i) => out[i]);
       });
+
+  @override
+  List<SketchPicture> pictures() => [
+        for (final j in (_core._outJson((o) => _core._pic.list(_h, o)) as List? ?? const []))
+          SketchPicture.fromJson((j as Map).cast())
+      ];
+
+  @override
+  int setPicture(CorePicture picture, Map<String, Object?> options, {int replace = 0}) => _with((s) {
+        final j = _map(_core._outJson(
+            (o) => _core._pic.set(_h, (picture as _FfiPicture)._h, s.str(jsonEncode(options)), replace, o)));
+        return (j['picture'] as num).toInt();
+      });
+
+  @override
+  void unlinkPicture(int id) => _check(_core._pic.unlink(_h, id));
 
   @override
   int addPoint(Vec2 p) => _id((o) => _b.skAddPoint(_h, p.x, p.y, o));
@@ -2080,4 +2122,94 @@ void _closeInIsolate(String libPath, int docAddr) {
       ..free(req)
       ..free(out);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Картинки (0.35)
+// ---------------------------------------------------------------------------
+
+typedef _Img = Pointer<Void>;
+
+class _PicFns {
+  _PicFns(DynamicLibrary l)
+      : openRgba = l.lookupFunction<_Img Function(Pointer<Uint8>, Int32, Int32),
+            _Img Function(Pointer<Uint8>, int, int)>('bs_image_open_rgba'),
+        openSvg = l.lookupFunction<_Img Function(_Str, Int64), _Img Function(_Str, int)>('bs_image_open_svg'),
+        close = l.lookupFunction<Void Function(_Img), void Function(_Img)>('bs_image_close'),
+        info = l.lookupFunction<Int32 Function(_Img, _OutStr), int Function(_Img, _OutStr)>('bs_image_info_json'),
+        set = l.lookupFunction<Int32 Function(_Sk, _Img, _Str, Int64, _OutStr),
+            int Function(_Sk, _Img, _Str, int, _OutStr)>('bs_sk_picture_set'),
+        list = l.lookupFunction<Int32 Function(_Sk, _OutStr), int Function(_Sk, _OutStr)>('bs_sk_pictures_json'),
+        unlink = l.lookupFunction<Int32 Function(_Sk, Int64), int Function(_Sk, int)>('bs_sk_picture_unlink'),
+        images = l.lookupFunction<Int32 Function(_Doc, _Str, Int64, _OutStr),
+            int Function(_Doc, _Str, int, _OutStr)>('bs_doc_images_json');
+
+  final _Img Function(Pointer<Uint8>, int, int) openRgba;
+  final _Img Function(_Str, int) openSvg;
+  final void Function(_Img) close;
+  final int Function(_Img, _OutStr) info;
+  final int Function(_Sk, _Img, _Str, int, _OutStr) set;
+  final int Function(_Sk, _OutStr) list;
+  final int Function(_Sk, int) unlink;
+  final int Function(_Doc, _Str, int, _OutStr) images;
+}
+
+class _FfiPicture implements CorePicture {
+  _FfiPicture(this._core, this._p) {
+    if (_p == nullptr) throw _core._error(CoreStatus.invalidArg.code);
+    info = PictureInfo.fromJson((_core._outJson((o) => _core._pic.info(_p, o)) as Map).cast());
+  }
+  final FfiCore _core;
+  _Img _p;
+  int _inflight = 0;
+  bool _closing = false;
+
+  _Img get _h => _p == nullptr ? throw StateError('Картинка закрыта') : _p;
+
+  @override
+  late final PictureInfo info;
+
+  @override
+  Future<PictureTrace> trace(Map<String, Object?> options) async {
+    final addr = _h.address, lib = _core._libPath, text = jsonEncode(options);
+    _inflight++;
+    try {
+      final (status, err, out) = await Isolate.run(() => _traceInIsolate(lib, addr, text));
+      if (out == null) throw _core._errorFromJson(status, err);
+      return out;
+    } finally {
+      _inflight--;
+      if (_closing) close();
+    }
+  }
+
+  /// Обводка в фоне держит картинку: закрывается, когда она закончится.
+  @override
+  void close() {
+    _closing = true;
+    if (_inflight > 0 || _p == nullptr) return;
+    _core._pic.close(_p);
+    _p = nullptr;
+  }
+}
+
+(int, String, PictureTrace?) _traceInIsolate(String libPath, int addr, String json) {
+  final l = DynamicLibrary.open(libPath);
+  final trace = l.lookupFunction<Int32 Function(_Img, _Str, _OutStr), int Function(_Img, _Str, _OutStr)>(
+      'bs_image_trace_json');
+  final lastError = l.lookupFunction<_Str Function(), _Str Function()>('bs_last_error_json');
+  final free = l.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('bs_free');
+  return _with((s) {
+    final out = s.outStr();
+    final st = trace(Pointer<Void>.fromAddress(addr), s.str(json), out);
+    if (st < 0 || out.value == nullptr) {
+      final e = lastError();
+      return (st, e == nullptr ? '' : e.toDartString(), null);
+    }
+    try {
+      return (st, '', PictureTrace.fromJson((jsonDecode(out.value.toDartString()) as Map).cast()));
+    } finally {
+      free(out.value.cast());
+    }
+  });
 }

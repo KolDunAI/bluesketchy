@@ -23,6 +23,11 @@ const kModelGuide = r'''
 5. render_model — картинка 3D (labels="faces"/"edges" подписывает грани/рёбра и даёт их ссылки).
 6. fillet / chamfer / shell / hole … по ссылкам на рёбра и грани. Проверять status операций.
 
+## Картинки
+insert_picture: фото или SVG становится контурами чертежа. Силуэт целиком — part "outer", только детали внутри —
+"inner", трафарет — frame (пластина с вырезом). Если pieces > 1, включи bridges {"auto": true, "width": 1.5}, иначе
+деталь распадётся. Дальше extrude с "profiles": [profile из ответа]. as_reference — фото на плоскости как образец.
+
 ## Операции (add_feature type → params). Не переданные поля = по умолчанию.
 - sketch {"plane": ref}  (лучше create_sketch)
 - extrude {"profiles":[ref], "direction":"one|symmetric|two", "extent":"distance|through_all|to",
@@ -47,6 +52,11 @@ const kModelGuide = r'''
 - pattern_path, mirror_body {"bodies":[...], "plane":ref, "operation"}, sweep {"profiles","path"},
   loft {"profiles":[по порядку], "ruled", "closed"}, pipe {"path","diameter","inner_diameter"},
   light (источник света, см. ниже), coil, draft, offset_face, thicken, scale_body, split_body {"body","tool"}, delete_body {"bodies"}
+- shadow_cut {"bodies":[...], "light": ref источника (feature:<id>) или точки, "profiles":[области одного чертежа на стене],
+  "area":"shadow|light" (выбранное станет тенью или светом), "keep_bottom|top|left|right|front|back": отступ от края тела,
+  "loose":"bridge|remove|keep", "bridge_width", "overhangs":"supports|bridges|none", "support_gap":"0.2 mm",
+  "overhang_angle", "bridge_span", "print_up": ось, "print_flip"} — вырез в теле, чтобы тень от света повторила рисунок;
+  поддержки печати получаются отдельным телом
 Ссылки: body:<id> (id тела = id операции, создавшей его; join/cut сохраняют id цели),
 face:<body>/<имя>, edge:<body>/<имя>, vertex:<body>/<имя>, sketch:<id>/region:... (профиль),
 sketch:<id>/<entity id> (отрезок скетча как ось), origin/x|y|z, origin/xy|xz|yz, feature:<id>.

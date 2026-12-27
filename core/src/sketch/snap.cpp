@@ -106,6 +106,7 @@ bs_snap Sketch::snap(double x, double y, double radius, const double* from,
     const Entity* par = e.parent ? entity(e.parent) : nullptr;
     bool center = par && (par->type == Circle || par->type == Arc || par->type == Ellipse || par->type == EllipseArc) &&
                   par->pts[0] == id;
+    if (center && e.picture && par->type == Arc) continue;  // centres of traced arcs mean nothing
     offer(center ? 1 : 0, center ? BS_SNAP_CENTER : BS_SNAP_POINT, id, e.x, e.y);
   }
   offer(0, BS_SNAP_ORIGIN, BS_SK_ORIGIN, 0, 0);  // existing points win ties
@@ -190,6 +191,8 @@ std::vector<int64_t> Sketch::pick(double x, double y, double radius, int32_t fil
     auto merged = mergedPoints();
     for (auto& [id, e] : ents_)
       if (e.type == Point && !merged.count(id)) {
+        if (e.picture)
+          if (const Entity* par = entity(e.parent); par && par->type == Arc && par->pts[0] == id) continue;
         double d = std::hypot(e.x - x, e.y - y);
         if (d <= radius) pts.push_back({d, id});
       }
@@ -340,7 +343,7 @@ int Sketch::autoJoin(int64_t mark) {
   std::vector<int64_t> newPts, newCurves;
   for (auto it = ents_.upper_bound(mark); it != ents_.end(); ++it) {
     const Entity& e = it->second;
-    if (e.external) continue;
+    if (e.external || e.picture) continue;
     if (e.type == Point) newPts.push_back(it->first);
     else newCurves.push_back(it->first);
   }

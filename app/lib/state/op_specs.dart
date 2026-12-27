@@ -27,6 +27,12 @@ enum FieldKind {
   /// Точка на плоскости (u, v), два числа.
   position,
 
+  /// Доля от 0 до 1 (ползунок).
+  share,
+
+  /// Хранится, но не показывается.
+  hidden,
+
   /// Одно тело (0.32).
   body,
 
@@ -36,7 +42,8 @@ enum FieldKind {
 
 class OpField {
   const OpField(this.key, this.label, this.kind,
-      {this.def, this.choices = const [], this.when, this.shown, this.required = false, this.hint});
+      {this.def, this.choices = const [], this.when, this.shown, this.required = false, this.hint,
+      this.min = 1, this.lights = false, this.oneSketch = false, this.half = false, this.section});
   final String key;
   final String label;
   final FieldKind kind;
@@ -54,6 +61,22 @@ class OpField {
 
   /// Подсказка, что коснуться.
   final String? hint;
+
+  /// Сколько ссылок нужно списку, чтобы операция была готова.
+  final int min;
+
+  /// Точка: предлагать и источники света.
+  final bool lights;
+
+  /// Области только одного чертежа (без граней): область другого чертежа
+  /// заменяет выбор.
+  final bool oneSketch;
+
+  /// Поле в половину ширины: соседние такие поля идут парами.
+  final bool half;
+
+  /// Заголовок над полем.
+  final String? section;
 
   bool get isPick => switch (kind) {
         FieldKind.faces ||
@@ -150,7 +173,7 @@ class OpSpec {
       OpField('scale_z', 'Масштаб Z', FieldKind.number, def: '1', when: _nonuniform),
     ]),
     OpSpec(FeatureType.loft, 'Лофт', [
-      OpField('profiles', 'Профили по порядку', FieldKind.profiles, required: true,
+      OpField('profiles', 'Профили по порядку', FieldKind.profiles, required: true, min: 2,
           hint: 'области чертежей или плоские грани, по порядку'),
       OpField('ruled', 'Прямые переходы', FieldKind.toggle, def: false),
       OpField('closed', 'Замкнуть', FieldKind.toggle, def: false),
@@ -182,11 +205,52 @@ class OpSpec {
       OpField('section', 'Диаметр сечения', FieldKind.length, def: '2 mm'),
       OpField('operation', 'Результат', FieldKind.choice, def: 'new', choices: _ops),
     ]),
+    OpSpec(FeatureType.image, 'Фото на плоскости', [
+      OpField('source', '', FieldKind.hidden),
+      OpField('aspect', '', FieldKind.hidden, def: 1.0),
+      OpField('plane', 'Плоскость', FieldKind.plane, def: 'origin/xy', hint: 'плоская грань или плоскость'),
+      OpField('width', 'Ширина', FieldKind.length, def: '100 mm'),
+      OpField('x', 'Сдвиг по X', FieldKind.length, def: '0 mm'),
+      OpField('y', 'Сдвиг по Y', FieldKind.length, def: '0 mm'),
+      OpField('angle', 'Поворот', FieldKind.angle, def: '0 deg'),
+      OpField('opacity', 'Плотность', FieldKind.share, def: 0.6),
+      OpField('flip', 'Зеркально', FieldKind.toggle, def: false),
+    ]),
     OpSpec(FeatureType.pipe, 'Труба', [
       OpField('path', 'Путь', FieldKind.path, required: true, hint: 'рёбра или линии чертежей одной цепочкой'),
       OpField('diameter', 'Диаметр', FieldKind.length, def: '5 mm'),
       OpField('inner_diameter', 'Внутренний диаметр', FieldKind.length, def: '0 mm'),
       OpField('operation', 'Результат', FieldKind.choice, def: 'new', choices: _ops),
+    ]),
+    OpSpec(FeatureType.shadowCut, 'Вырез тенью', [
+      OpField('bodies', 'Что резать', FieldKind.bodies, required: true, hint: 'тело, сквозь которое пройдёт свет'),
+      OpField('light', 'Источник света', FieldKind.point, required: true, lights: true,
+          hint: 'вершина, точка чертежа или источник света'),
+      OpField('profiles', 'Рисунок тени', FieldKind.profiles, required: true, oneSketch: true,
+          hint: 'области чертежа на стене, куда падает тень'),
+      OpField('area', 'Выбранные области', FieldKind.choice, def: 'shadow', choices: [('shadow', 'Тень'), ('light', 'Свет')]),
+      OpField('keep_bottom', 'Снизу (−Z)', FieldKind.length, def: '3 mm', half: true, section: 'Не трогать от края тела'),
+      OpField('keep_top', 'Сверху (+Z)', FieldKind.length, def: '0 mm', half: true),
+      OpField('keep_left', 'Слева (−X)', FieldKind.length, def: '0 mm', half: true),
+      OpField('keep_right', 'Справа (+X)', FieldKind.length, def: '0 mm', half: true),
+      OpField('keep_front', 'Спереди (−Y)', FieldKind.length, def: '0 mm', half: true),
+      OpField('keep_back', 'Сзади (+Y)', FieldKind.length, def: '0 mm', half: true),
+      OpField('loose', 'Отрезанные куски', FieldKind.choice, def: 'bridge', choices: [
+        ('bridge', 'Держать перемычками'),
+        ('remove', 'Убрать'),
+        ('keep', 'Оставить'),
+      ]),
+      OpField('overhangs', 'Нависания при печати', FieldKind.choice, def: 'supports', choices: [
+        ('supports', 'Поддержки'),
+        ('bridges', 'Перемычки'),
+        ('none', 'Не трогать'),
+      ]),
+      OpField('bridge_width', 'Толщина перемычки', FieldKind.length, def: '0.8 mm', when: _hasBars),
+      OpField('support_gap', 'Зазор поддержки сверху и снизу', FieldKind.length, def: '0.2 mm', when: _supports),
+      OpField('overhang_angle', 'Допустимый наклон от вертикали', FieldKind.angle, def: '45 deg', when: _hangs),
+      OpField('bridge_span', 'Пролёт, который печатается без опоры', FieldKind.length, def: '5 mm', when: _hangs),
+      OpField('print_up', 'Верх при печати', FieldKind.axis, def: 'origin/z', when: _hangs, hint: 'ось или ребро'),
+      OpField('print_flip', 'Печатать вверх ногами', FieldKind.toggle, def: false, when: _hangs),
     ]),
     OpSpec(FeatureType.light, 'Источник света', [
       OpField('kind', 'Вид', FieldKind.choice, def: 'led', choices: [
@@ -236,6 +300,10 @@ class OpSpec {
     ]),
   ];
 }
+
+bool _supports(Map<String, Object?> v) => v['overhangs'] == 'supports';
+bool _hangs(Map<String, Object?> v) => v['overhangs'] != 'none';
+bool _hasBars(Map<String, Object?> v) => v['loose'] == 'bridge' || v['overhangs'] == 'bridges';
 
 /// Типовые источники света: размеры и яркость обычных деталей этого вида, их
 /// можно поправить под свою (в панели — «Свой»). Ключ — поле `preset`.
