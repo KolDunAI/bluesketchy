@@ -56,6 +56,7 @@ class ScrubArea extends StatefulWidget {
     required this.child,
     this.angle = false,
     this.snap,
+    this.overField = false,
   });
 
   final String Function() value;
@@ -67,6 +68,11 @@ class ScrubArea extends StatefulWidget {
   /// градусы) — например, высоты вершин модели вдоль стрелки операции.
   final List<double> Function()? snap;
 
+  /// [child] — поле ввода: протяжка в любом его месте меняет число, а
+  /// касания проходят в поле. Слой лежит поверх, иначе протяжку заберёт
+  /// выделение текста.
+  final bool overField;
+
   @override
   State<ScrubArea> createState() => _ScrubAreaState();
 }
@@ -76,10 +82,21 @@ class _ScrubAreaState extends State<ScrubArea> {
   double _dx = 0;
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
+  Widget build(BuildContext context) => widget.overField
+      ? Stack(
+          children: [
+            widget.child,
+            Positioned.fill(child: _detector(null)),
+          ],
+        )
+      : _detector(widget.child);
+
+  Widget _detector(Widget? child) => MouseRegion(
         cursor: SystemMouseCursors.resizeLeftRight,
+        opaque: !widget.overField,
+        hitTestBehavior: widget.overField ? HitTestBehavior.translucent : null,
         child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+          behavior: widget.overField ? HitTestBehavior.translucent : HitTestBehavior.opaque,
           onHorizontalDragStart: (_) {
             _start = widget.value();
             _dx = 0;
@@ -98,7 +115,7 @@ class _ScrubAreaState extends State<ScrubArea> {
             }
           },
           onHorizontalDragEnd: (_) => _start = null,
-          child: widget.child,
+          child: child,
         ),
       );
 }
