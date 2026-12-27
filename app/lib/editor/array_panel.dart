@@ -5,6 +5,7 @@ import '../core/core_api.dart';
 import '../state/editor_controller.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
+import 'value_field.dart';
 
 /// Пресет функции на копию: значок, подпись и формула (её можно править
 /// в поле как текст). `_%` — доля от первого экземпляра к последнему (0…1).
@@ -436,14 +437,18 @@ class _NumFieldState extends State<_NumField> {
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
+  Widget build(BuildContext context) => ValueField(
     controller: _t,
     focusNode: _f,
+    label: widget.label,
+    integer: widget.integer,
+    angle: widget.label.contains('°') || widget.label.toLowerCase().contains('угол'),
+    onChanged: (_) {},
+    onScrub: (_) => _commit(),
     keyboardType: TextInputType.numberWithOptions(
       decimal: !widget.integer,
       signed: !widget.integer,
     ),
-    decoration: InputDecoration(labelText: widget.label, isDense: true),
     onSubmitted: (_) => _commit(),
   );
 }

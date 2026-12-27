@@ -243,7 +243,7 @@ enum FeatureType {
   hole,
   coil,
   pipe,
-  // 0.31
+  // 0.32
   light;
 
   const FeatureType([this._wire]);
@@ -1174,7 +1174,7 @@ class LightPlane {
 
 List<double> _doubles(Object? l) => [for (final x in l as List) (x as num).toDouble()];
 
-/// Источник света сцены (bs_scene_lights_json, 0.31). Это не тело: его нет
+/// Источник света сцены (bs_scene_lights_json, 0.32). Это не тело: его нет
 /// среди [Scene.bodies], в экспорте и в булевых операциях.
 class SceneLight {
   const SceneLight({
@@ -1322,7 +1322,7 @@ abstract class Scene {
   List<Datum> get datums;
   List<SketchWire> get sketches;
 
-  /// Источники света (0.31), выключенные тоже.
+  /// Источники света (0.32), выключенные тоже.
   List<SceneLight> get lights;
 
   /// Освещённый вид этой сцены; null — ядро его не умеет.
@@ -1553,6 +1553,9 @@ abstract class CoreDocument {
 
   /// Правила покраски (0.30).
   List<PaintRule> paint();
+
+  /// Расстояние в мм между `body:`, `face:`, `edge:`, `vertex:` (0.31).
+  double distance(String refA, String refB);
 
   /// Заменить все правила, один шаг отмены.
   void setPaint(List<PaintRule> rules);

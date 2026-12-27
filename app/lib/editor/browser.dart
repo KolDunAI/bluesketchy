@@ -8,6 +8,7 @@ import '../widgets/editable_name.dart';
 import 'object_menu.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
+import 'value_field.dart';
 
 enum BrowserTab { model, params }
 
@@ -680,9 +681,10 @@ class _NewParamDialogState extends State<_NewParamDialog> {
               decoration: const InputDecoration(labelText: 'Имя', hintText: 'width'),
               onChanged: (_) => setState(() {}),
             ),
-            TextField(
+            ValueField(
               controller: _expr,
-              decoration: InputDecoration(labelText: 'Значение или формула', helperText: _preview),
+              label: 'Значение или формула',
+              decoration: InputDecoration(helperText: _preview),
               style: const TextStyle(fontFamily: kMonoFont),
               onChanged: (_) => _eval(),
             ),

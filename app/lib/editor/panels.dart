@@ -15,6 +15,7 @@ import '../state/op_specs.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import '../widgets/scrub.dart';
+import 'value_field.dart';
 import 'array_panel.dart' show ArrayPreset;
 import 'commands.dart';
 import 'paint_panel.dart' show ColorSwatchButton;
@@ -1913,6 +1914,19 @@ class _OperationPanelState extends State<OperationPanel> {
                                   value(),
                                   style: TextStyle(color: p.textMuted),
                                 ),
+                                if (op.valueDim == ValueDim.length &&
+                                    c.canGeoPick)
+                                  MeasureButton(
+                                    c: c,
+                                    title: op.valueLabel,
+                                    // сторона остаётся прежней
+                                    onValue: (v) => c.updateOperation(
+                                      (o) => o.distance =
+                                          o.distance.trim().startsWith('-')
+                                          ? '-$v mm'
+                                          : '$v mm',
+                                    ),
+                                  ),
                                 const SizedBox(width: 6),
                                 Icon(
                                   Icons.swap_horiz,
@@ -2022,6 +2036,7 @@ class _OperationPanelState extends State<OperationPanel> {
                                 AngleField(
                                   key: const ValueKey('thin-thickness'),
                                   label: 'Толщина',
+                                  measure: c,
                                   value: op.thickness,
                                   onChanged: (v) =>
                                       c.updateOperation((o) => o.thickness = v),
@@ -2414,6 +2429,7 @@ class _OperationPanelState extends State<OperationPanel> {
                 child: AngleField(
                   key: const ValueKey('ppath-spacing'),
                   label: 'Шаг (0 — по всей длине)',
+                  measure: c,
                   value: op.spacing,
                   onChanged: (v) => c.updateOperation((o) => o.spacing = v),
                 ),
@@ -2467,6 +2483,7 @@ class _OperationPanelState extends State<OperationPanel> {
                     ? AngleField(
                         key: const ValueKey('pattern-spacing'),
                         label: 'Шаг',
+                        measure: c,
                         value: op.spacing,
                         onChanged: (v) =>
                             c.updateOperation((o) => o.spacing = v),
@@ -2519,6 +2536,7 @@ class _OperationPanelState extends State<OperationPanel> {
                 child: AngleField(
                   key: ValueKey('move-$l'),
                   label: l,
+                  measure: c,
                   value: op.translate[i],
                   onChanged: (v) =>
                       c.updateOperation((o) => o.translate[i] = v),
@@ -2721,7 +2739,13 @@ class AngleField extends StatefulWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.measure,
+    this.unit = ' mm',
   });
+
+  /// Длина: число можно взять с модели (см. [ValueField.measure]).
+  final EditorController? measure;
+  final String unit;
   final String label;
   final String value;
   final ValueChanged<String> onChanged;
@@ -2753,31 +2777,20 @@ class _AngleFieldState extends State<AngleField> {
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
-    return TextField(
+    return ValueField(
       controller: _t,
       focusNode: _focus,
       style: TextStyle(color: p.text, fontSize: 14),
-      // системная клавиатура: выражения и имена параметров
-      keyboardType: TextInputType.text,
-      autocorrect: false,
-      enableSuggestions: false,
+      label: widget.label,
+      angle:
+          widget.label.contains('°') ||
+          widget.label.toLowerCase().contains('угол'),
+      integer: widget.label.startsWith('Количество'),
+      measure: widget.measure,
+      unit: widget.unit,
       decoration: InputDecoration(
         isDense: true,
         filled: true,
-        suffixIcon: ScrubHandle(
-          value: () => _t.text,
-          color: p.textMuted,
-          angle:
-              widget.label.contains('°') ||
-              widget.label.toLowerCase().contains('угол'),
-          onChanged: (v) {
-            _t.text = v;
-            widget.onChanged(
-              v.replaceAll('°', ' deg').replaceAll(RegExp(r'\s+'), ' ').trim(),
-            );
-          },
-        ),
-        labelText: widget.label,
         labelStyle: TextStyle(color: p.textMuted, fontSize: 12),
         fillColor: Color.alphaBlend(
           Colors.white.withValues(alpha: 0.16),
@@ -2865,9 +2878,11 @@ class _TaperInputState extends State<TaperInput> {
                 ],
               ),
             if (fits) const SizedBox(height: 6),
-            TextField(
+            ValueField(
               controller: _t,
               focusNode: _focus,
+              angle: true,
+              empty: () => '0°',
               style: TextStyle(color: p.text, fontSize: 14),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
@@ -3206,6 +3221,7 @@ class _SpecFields extends StatelessWidget {
               child: AngleField(
                 key: ValueKey('spec-${f.key}'),
                 label: f.label,
+                measure: f.kind == FieldKind.length ? c : null,
                 value: '${v[f.key] ?? f.def ?? ''}',
                 onChanged: (x) => c.setSpecValue(f.key, x),
               ),
@@ -3266,6 +3282,8 @@ class _SpecFields extends StatelessWidget {
                     child: AngleField(
                       key: ValueKey('spec-${f.key}-$i'),
                       label: i == 0 ? 'u, мм' : 'v, мм',
+                      measure: c,
+                      unit: '',
                       value: '${pos[i]}',
                       onChanged: (x) {
                         final d = double.tryParse(

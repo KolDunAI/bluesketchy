@@ -30,6 +30,7 @@ import '../widgets/glass_dialog.dart';
 import '../widgets/numeric_pad.dart';
 import 'array_panel.dart';
 import 'paint_panel.dart';
+import 'value_field.dart';
 import 'browser.dart';
 import '../drawing/drawing_screen.dart';
 import 'commands.dart';
@@ -874,6 +875,8 @@ class _EditorScreenState extends State<EditorScreen>
       bottomEdge,
     );
 
+    final pickLights =
+        !c.inOperation && !c.painting && !c.measuring && c.geoPick == null;
     final canvas = sketch && !_entering
         ? SketchCanvas(
             key: _canvasKey,
@@ -900,7 +903,11 @@ class _EditorScreenState extends State<EditorScreen>
             pickSceneEdges: c.editOnlyEdges,
             hiddenSketches: c.usedSketches,
             pickLines: c.axisCandidates,
-            selectedLine: c.operation?.type == FeatureType.extrude
+            selectedLine: c.geoPick != null
+                ? c.geoPick!.refs.firstOrNull
+                : c.painting
+                ? c.paintEnds.where((r) => r.startsWith('vertex:')).firstOrNull
+                : c.operation?.type == FeatureType.extrude
                 ? c.operation?.directionRef
                 : c.operation?.axis,
             onPickLine: c.pickAxis,
@@ -923,12 +930,8 @@ class _EditorScreenState extends State<EditorScreen>
             handles: c.opHandles,
             onHandle: c.dragHandle,
             selectedLight: c.selectedLight,
-            onPickLight: c.inOperation || c.painting || c.measuring
-                ? null
-                : c.selectFeature,
-            onOpenLight: c.inOperation || c.painting || c.measuring
-                ? null
-                : c.openLight,
+            onPickLight: pickLights ? c.selectFeature : null,
+            onOpenLight: pickLights ? c.openLight : null,
           );
 
     Widget overlay(Widget child) =>
@@ -1169,10 +1172,13 @@ class _EditorScreenState extends State<EditorScreen>
                         if (_opPanelHeight != h)
                           setState(() => _opPanelHeight = h);
                       },
-                      child: OperationPanel(
-                        c: c,
-                        onEditDistance: () =>
-                            setState(() => _editingDistance = true),
+                      child: Offstage(
+                        offstage: c.geoPick != null,
+                        child: OperationPanel(
+                          c: c,
+                          onEditDistance: () =>
+                              setState(() => _editingDistance = true),
+                        ),
                       ),
                     ),
                   ),
@@ -1220,10 +1226,14 @@ class _EditorScreenState extends State<EditorScreen>
                   child: GlassScope.overlay(
                     context,
                     base,
-                    PaintPanel(
-                      key: const ValueKey('paintPanel'),
-                      c: c,
-                      onExport: () => show3mfExport(context, c),
+                    // на телефоне окно закрывает модель: на время выбора прячем
+                    Offstage(
+                      offstage: narrow && c.geoPick != null,
+                      child: PaintPanel(
+                        key: const ValueKey('paintPanel'),
+                        c: c,
+                        onExport: () => show3mfExport(context, c),
+                      ),
                     ),
                   ),
                 ),
@@ -1309,6 +1319,15 @@ class _EditorScreenState extends State<EditorScreen>
                     ),
                   ),
                 ),
+              ),
+
+            // поле ввода ждёт выбора на модели
+            if (c.geoPick != null && !sketch)
+              Positioned(
+                top: topEdge - gap / 2,
+                left: _occupied.left,
+                right: _occupied.right,
+                child: Center(child: overlay(GeoPickBar(c: c))),
               ),
 
             // измерение: результат по центру под шапкой

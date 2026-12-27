@@ -1,4 +1,4 @@
-// Источники света и тени (0.31): окно источника, освещённый вид, расчёт тени.
+// Источники света и тени (0.32): окно источника, освещённый вид, расчёт тени.
 // Части с настоящим ядром: BLUESKETCH_LIB=<build>/libbluesketch.so.
 import 'dart:convert';
 import 'dart:io';
@@ -9,6 +9,7 @@ import 'package:bluesketch/agent/mcp_server.dart';
 import 'package:bluesketch/agent/model_tools.dart';
 import 'package:bluesketch/core/core_api.dart';
 import 'package:bluesketch/core/ffi_core.dart';
+import 'package:bluesketch/editor/value_field.dart';
 import 'package:bluesketch/model/gpu_view.dart';
 import 'package:bluesketch/model/model_view.dart';
 import 'package:bluesketch/state/app_settings.dart';
@@ -277,6 +278,38 @@ void main() {
     c.dragHandle(up, 80, true);
     await settle();
     expect(c.operationLight!.position[2], 80);
+
+    // высота с модели: от нижней грани до верхней; яркость протяжкой
+    final height = find.byKey(const ValueKey('spec-height'));
+    await t.ensureVisible(height);
+    await t.pump();
+    await t.tap(
+      find.descendant(of: height, matching: find.byIcon(Icons.straighten)),
+    );
+    await t.pump();
+    expect(find.byType(GeoPickBar), findsOneWidget);
+    expect(view().onPickLight, isNull);
+    final s = c.scene!;
+    for (var f = 0; f < s.bodies[0].nFaces; f++) {
+      final i = s.faceInfo(0, f);
+      if (!i.planar || i.normal![2].abs() < .99) continue;
+      c.pickInModel(
+        ModelPick(PickKind.face, 0, 0, f, s.faceRef(0, f)),
+      );
+    }
+    await settle();
+    expect(c.geoPick, isNull);
+    expect(c.operation!.values['height'], '20 mm');
+    expect(c.operationLight!.position[2], 20);
+    final lumens = find.byKey(const ValueKey('spec-lumens'));
+    await t.ensureVisible(lumens);
+    await t.pump();
+    final before = c.operation!.values['lumens'];
+    await t.drag(lumens, const Offset(60, 0));
+    await settle();
+    expect(c.operation!.values['lumens'], isNot(before));
+    c.dragHandle(c.opHandles.last, 80, true);
+    await settle();
     // на картинке вида — освещённая сцена
     for (var i = 0; i < 100; i++) {
       await settle();

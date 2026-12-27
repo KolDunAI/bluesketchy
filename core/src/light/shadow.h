@@ -1,4 +1,4 @@
-// Shadows of the model on a flat screen (0.31).
+// Shadows of the model on a flat screen (0.32).
 //
 // Every part of the emitter projects all triangles of the model onto the
 // plane; what they cover gets no light from that part. No rays are sampled

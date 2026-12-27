@@ -761,7 +761,20 @@ class ModelTools {
     final c = _color(r['color']);
     String? h(Object? v) => v == null || '$v'.trim().isEmpty ? null : '$v';
     List<Object?> many(Object? v) => v is List ? v : [v];
-    if (r['from'] != null || r['to'] != null) return [PaintRule.height(h(r['from']), h(r['to']), c)];
+    if (const ['from', 'to', 'from_ref', 'to_ref'].any((k) => r[k] != null)) {
+      return [
+        PaintRule.height(
+          h(r['from']),
+          h(r['to']),
+          c,
+          fromRef: h(r['from_ref']),
+          toRef: h(r['to_ref']),
+          fromSide: h(r['from_side']),
+          toSide: h(r['to_side']),
+          distance: h(r['distance']),
+        ),
+      ];
+    }
     if (r['feature'] != null) return [for (final f in many(r['feature'])) PaintRule.feature(_int(f, 'feature'), c)];
     if (r['ref'] != null) {
       return [
@@ -1038,7 +1051,8 @@ class ModelTools {
     McpTool(
       'paint',
       'Покраска: добавить правила поверх прежних (clear=true — сначала убрать все), без rules — показать. Правило: '
-          'color и одно из: from/to (высота Z, формулы можно), feature (id операции или список), ref (body:/face: или '
+          'color и одно из: from/to (высота Z, формулы можно; с from_ref/to_ref — от грани, ребра, вершины или тела '
+          'до другого, distance вместо to — на расстояние), feature (id операции или список), ref (body:/face: или '
           'список), all=true. Возвращает правила и смены материала при печати.',
       {
         'rules': _ops,

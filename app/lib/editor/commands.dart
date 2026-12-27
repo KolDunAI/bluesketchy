@@ -1154,7 +1154,7 @@ class EditorCommands {
   Command get pipe =>
       spec(FeatureType.pipe, 'pipe', 'Труба', TablerIcons.route);
 
-  /// Источник света: вид и типовая деталь (0.31).
+  /// Источник света: вид и типовая деталь (0.32).
   Command light(
     String id,
     String label,

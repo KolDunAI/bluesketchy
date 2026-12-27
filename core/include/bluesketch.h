@@ -38,7 +38,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 
 #define BS_API_VERSION_MAJOR 0
-#define BS_API_VERSION_MINOR 31
+#define BS_API_VERSION_MINOR 32
 #define BS_API_VERSION_PATCH 0
 /* major*10000 + minor*100 + patch */
 BS_API int32_t bs_api_version(void);
@@ -812,11 +812,18 @@ BS_API int32_t bs_job_cancel(int64_t job_id);
 /* Ordered rules, later ones cover earlier ones:
  * [{"kind":"all"|"body"|"feature"|"face"|"height","color":"#RRGGBB"|null,
  *   "ref":"body:.."|"face:..", "feature":id, "from":"expr"|null, "to":"expr"|null}]
+ * API 0.31, "height": "from_ref"/"to_ref" (body, face, edge, vertex or datum
+ * reference; from/to are then offsets), "from_side"/"to_side" "bottom"|"top",
+ * "distance":"expr" from "from" instead of "to".
  * color null = back to the material colour. Heights are world Z, expressions
  * may use parameters. Setting replaces the whole list (one undo step). */
 BS_API int32_t bs_doc_paint_set_json(bs_doc* doc, const char* rules_json);
 /* The rules plus "used" (paints something now), "from_value"/"to_value" (mm), "error". */
 BS_API int32_t bs_doc_paint_json(bs_doc* doc, char** out_json);
+/* API 0.31: distance in mm between two "body:", "face:", "edge:" or "vertex:"
+ * references of the current model. Parallel flat faces and straight edges are
+ * measured square to each other, everything else is the shortest distance. */
+BS_API int32_t bs_doc_distance(bs_doc* doc, const char* ref_a, const char* ref_b, double* out_mm);
 
 /* ------------------------------------------------------------------ */
 /* GPU viewport rendering (offscreen OpenGL / OpenGL ES)               */
@@ -899,7 +906,7 @@ BS_API int32_t bs_gpu_render2(const bs_gpu_view* view, const bs_gpu_draw* draws,
                               int32_t id_w, int32_t id_h, int32_t* id_out);
 
 /* ------------------------------------------------------------------ */
-/* Light and shadow (API 0.31)                                         */
+/* Light and shadow (API 0.32)                                         */
 /* ------------------------------------------------------------------ */
 /* A light source is a timeline feature of type "light" (params: docs/ffi-api.md,
  * section 12.2). It is not geometry: no body, not exported, no booleans. */
