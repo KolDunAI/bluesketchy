@@ -1,4 +1,4 @@
-/// Окна агента: настройки, прошлые разговоры, доступ с планшета.
+/// Окна агента: настройки, доступ с планшета.
 library;
 
 import 'dart:async';
@@ -16,7 +16,6 @@ import 'agent_config.dart';
 import 'agent_controller.dart';
 import 'agent_markdown.dart' show AgentCode;
 import 'app_control.dart';
-import 'model_tools.dart' show agentErrorText;
 import 'terminals.dart' show stripAnsi;
 import 'window_shot.dart';
 
@@ -377,115 +376,5 @@ class _FormDialogState extends State<_FormDialog> {
         child: const Text('Сохранить'),
       ),
     ],
-  );
-}
-
-Future<void> showAgentHistory(BuildContext context, AgentController a) =>
-    showDialog<void>(context: context, builder: (_) => _HistoryDialog(a: a));
-
-class _HistoryDialog extends StatefulWidget {
-  const _HistoryDialog({required this.a});
-  final AgentController a;
-
-  @override
-  State<_HistoryDialog> createState() => _HistoryDialogState();
-}
-
-class _HistoryDialogState extends State<_HistoryDialog> {
-  AgentController get a => widget.a;
-  List<AgentSessionInfo>? _list;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final l = await a.sessions();
-      if (mounted) setState(() => _list = l);
-    } on Object catch (e) {
-      if (mounted) setState(() => _error = agentErrorText(e));
-    }
-  }
-
-  static String _when(DateTime? t) {
-    if (t == null) return '';
-    String two(int v) => '$v'.padLeft(2, '0');
-    return '${two(t.day)}.${two(t.month)}.${t.year} ${two(t.hour)}:${two(t.minute)}';
-  }
-
-  @override
-  Widget build(BuildContext context) => GlassDialog(
-    title: const Text('Разговоры об этом проекте'),
-    children: [
-      if (_error != null) Text(_error!),
-      if (_list == null && _error == null) const Center(child: CircularProgressIndicator()),
-      if (_list?.isEmpty ?? false) const Text('Пока пусто'),
-      for (final s in _list ?? const <AgentSessionInfo>[])
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          selected: s.id == a.sessionId,
-          title: Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text(_when(s.updated)),
-          onTap: () {
-            Navigator.pop(context);
-            if (s.id != a.sessionId) unawaited(a.openSession(s.id));
-          },
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (a.client?.canSetTitle ?? false)
-                GlassButton(
-                  icon: Icons.edit_outlined,
-                  tooltip: 'Переименовать',
-                  small: true,
-                  onPressed: () => _form(
-                    context,
-                    title: 'Название разговора',
-                    hint: '',
-                    fields: [('Название', s.title)],
-                    onSave: (v) {
-                      if (v[0].trim().isEmpty) return 'Введите название';
-                      unawaited(
-                        a.renameSession(s.id, v[0].trim()).then((e) {
-                          if (mounted) setState(() => _error = e);
-                          return _load();
-                        }),
-                      );
-                      return null;
-                    },
-                  ),
-                ),
-              if (a.client?.canDelete ?? false)
-                GlassButton(
-                  icon: Icons.delete_outline,
-                  tooltip: 'Удалить разговор',
-                  small: true,
-                  onPressed: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => GlassDialog(
-                        title: const Text('Удалить разговор?'),
-                        content: Text('«${s.title}» удалится насовсем. Модель не изменится.'),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Удалить')),
-                        ],
-                      ),
-                    );
-                    if (ok != true) return;
-                    final e = await a.deleteSession(s.id);
-                    if (mounted) setState(() => _error = e);
-                    await _load();
-                  },
-                ),
-            ],
-          ),
-        ),
-    ],
-    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Закрыть'))],
   );
 }

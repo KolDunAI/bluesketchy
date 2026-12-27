@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -160,18 +161,19 @@ void main() {
 
       // разговор переживает закрытие проекта
       await t.pumpWidget(const SizedBox());
-      await t.runAsync(() => a.detach(c));
+      unawaited(a.detach(c));
       expect(a.chat, isNull);
-      for (var i = 0; i < 40 && !File('${dir.path}/api-chat.json').existsSync(); i++) {
-        await beat();
-      }
-      expect(File('${dir.path}/api-chat.json').readAsStringSync(), isNot(contains('sk-1')));
+      await beat(3);
+      final saved = (await a.history.list()).single;
+      expect((saved.title, saved.project, saved.api), ('ширина 80', 'mem.bsk', true));
+      expect(jsonEncode([saved.toJson(), (await a.history.load(saved.id))!.$2]), isNot(contains('sk-1')));
       a.attach(c);
       for (var i = 0; i < 40 && a.chat!.messages.isEmpty; i++) {
         await beat();
       }
       expect(a.chat!.messages.first.text, 'ширина 80');
-      await t.runAsync(() => a.detach(c));
+      unawaited(a.detach(c));
+      await beat(3);
       a.dispose();
       c.dispose();
       await t.runAsync(() => dir.delete(recursive: true));
