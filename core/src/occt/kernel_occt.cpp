@@ -5,6 +5,8 @@
 #include <BRepTools.hxx>
 #include <BinTools.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <functional>
+#include <numeric>
 #include <sstream>
 #include <BRepTools_WireExplorer.hxx>
 #include <HLRAlgo_Projector.hxx>
@@ -127,6 +129,8 @@ struct OShape : Shape {
   TopoDS_Shape s;
   std::vector<std::string> faceNames;
   std::vector<std::pair<TopoDS_Shape, std::string>> edgeTags;
+  // Profile faces of one sketch: faces with different numbers do not touch.
+  std::vector<int> island;
   explicit OShape(TopoDS_Shape sh) : s(std::move(sh)) {}
 };
 const TopoDS_Shape& S(const ShapeP& p) { return static_cast<const OShape*>(p.get())->s; }
@@ -394,6 +398,7 @@ class OcctKernel final : public Kernel {
       for (auto& t : tags)
         if (em.Contains(t.first)) o->edgeTags.push_back(t);
       o->faceNames.assign(n, "profile");
+      o->island = islandsOf(regions);
       return o;
     } catch (const Standard_Failure& e) {
       *err = what(e);
@@ -401,30 +406,56 @@ class OcctKernel final : public Kernel {
     }
   }
 
+  // Regions of one sketch meet only at its vertices or along its curves, between vertices.
+  static std::vector<int> islandsOf(const std::vector<sk::Region>& regions) {
+    std::vector<int> up(regions.size());
+    std::iota(up.begin(), up.end(), 0);
+    std::function<int(int)> root = [&](int i) { return up[i] == i ? i : up[i] = root(up[i]); };
+    std::map<std::pair<long long, long long>, int> at;
+    const double cell = 1e-4;  // coarse on purpose: a needless fuse is only slower
+    for (int i = 0; i < (int)regions.size(); ++i) {
+      auto loop = [&](const sk::ProfileLoop& l) {
+        for (auto& g : l.segs)
+          for (long long dx = 0; dx < 2; ++dx)
+            for (long long dy = 0; dy < 2; ++dy) {
+              auto [it, fresh] = at.insert({{(long long)std::floor(g.x0 / cell) + dx, (long long)std::floor(g.y0 / cell) + dy}, i});
+              if (!fresh) up[root(i)] = root(it->second);
+            }
+      };
+      loop(regions[i].outer);
+      for (auto& h : regions[i].holes) loop(h);
+    }
+    for (int i = 0; i < (int)up.size(); ++i) up[i] = root(i);
+    return up;
+  }
+
   // Sweep (prism or revolution) of each profile face, named per profile edge.
+  // apart: what does not touch in the profile does not touch in the result either.
   template <class MakeFn>
   ShapeP sweep(const ShapeP& faces, const TopoDS_Shape& base, const gp_Trsf* pre, const std::string& tag, MakeFn makeOne,
-               std::string* err) {
+               std::string* err, bool apart = false) {
     const OShape& in = O(faces);
-    TopoDS_Shape result;
-    std::vector<std::string> names;
-    int k = 0;
+    struct Island {
+      TopoDS_Shape result;
+      std::vector<std::string> names;
+    };
+    std::vector<Island> done;
+    std::map<int, int> islandAt;
     TopTools_IndexedMapOfShape baseFaces;
     TopExp::MapShapes(base, TopAbs_FACE, baseFaces);
     // tags for edges of the (possibly moved) base
     TopTools_IndexedMapOfShape origEdges, baseEdges;
     TopExp::MapShapes(S(faces), TopAbs_EDGE, origEdges);
     TopExp::MapShapes(base, TopAbs_EDGE, baseEdges);
+    std::vector<const std::string*> tagAt(origEdges.Extent() + 1, nullptr);
+    for (auto& t : in.edgeTags)
+      if (int i = origEdges.FindIndex(t.first); i > 0 && !tagAt[i]) tagAt[i] = &t.second;
     auto tagOf = [&](const TopoDS_Shape& e) -> std::string {
-      int i = baseEdges.FindIndex(e);
-      if (i <= 0 || i > origEdges.Extent()) return "c?";
-      const TopoDS_Shape& oe = origEdges(i);  // same index: Transform keeps the order
-      for (auto& t : in.edgeTags)
-        if (t.first.IsSame(oe)) return t.second;
-      return "c?";
+      int i = baseEdges.FindIndex(e);  // same index in the original: Transform keeps the order
+      return i > 0 && i < (int)tagAt.size() && tagAt[i] ? *tagAt[i] : "c?";
     };
-    std::vector<std::pair<TopoDS_Shape, std::string>> partNames;  // result face -> name
-    for (int fi = 1; fi <= baseFaces.Extent(); ++fi, ++k) {
+    apart = apart && (int)in.island.size() == baseFaces.Extent();
+    for (int fi = 1; fi <= baseFaces.Extent(); ++fi) {
       const TopoDS_Shape& f = baseFaces(fi);
       auto mk = makeOne(f);
       if (!mk->IsDone()) throw Standard_Failure("построение не удалось");
@@ -445,12 +476,12 @@ class OcctKernel final : public Kernel {
       for (TopExp_Explorer ex(last, TopAbs_FACE); ex.More(); ex.Next())
         if (int i = pf.FindIndex(ex.Current())) pn[i - 1] = tag + ".end";
       auto partP = make(part, nameFacesFrom(pf, pn, tag));
-      if (k == 0) {
-        result = part;
-        names = O(partP).faceNames;
-        partNames.clear();
+      auto [slot, fresh] = islandAt.insert({apart ? in.island[fi - 1] : 0, (int)done.size()});
+      if (fresh) {
+        done.push_back({part, O(partP).faceNames});
         continue;
       }
+      auto& [result, names] = done[slot->second];
       ShapeP acc = make(result, names);
       BRepAlgoAPI_Fuse fu(result, part);
       if (!fu.IsDone()) throw Standard_Failure("объединение профилей не удалось");
@@ -463,7 +494,25 @@ class OcctKernel final : public Kernel {
     }
     (void)pre;
     (void)err;
-    return make(result, names);
+    if (done.empty()) return make(TopoDS_Shape(), {});
+    if (done.size() == 1) return make(done[0].result, done[0].names);
+    TopoDS_Compound all;
+    BRep_Builder bb;
+    bb.MakeCompound(all);
+    for (auto& d : done) {
+      if (d.result.ShapeType() != TopAbs_COMPOUND) {
+        bb.Add(all, d.result);
+        continue;
+      }
+      for (TopoDS_Iterator it(d.result); it.More(); it.Next()) bb.Add(all, it.Value());
+    }
+    NameMap nm(all);
+    for (auto& d : done) {
+      TopTools_IndexedMapOfShape m;
+      TopExp::MapShapes(d.result, TopAbs_FACE, m);
+      for (int i = 1; i <= m.Extent() && i <= (int)d.names.size(); ++i) nm.set(m(i), NameMap::baseName(d.names[i - 1]));
+    }
+    return unifyNamed(all, nm, tag);
   }
 
   static std::vector<std::string> nameFacesFrom(const TopTools_IndexedMapOfShape& m, std::vector<std::string> n,
@@ -497,7 +546,7 @@ class OcctKernel final : public Kernel {
         }
         return sweep(faces, base, &t, tag, [&](const TopoDS_Shape& f) {
           return std::make_unique<BRepPrimAPI_MakePrism>(f, dv * l, true);
-        }, err);
+        }, err, true);
       };
       if (std::abs(taper) < 1e-12 && std::abs(taperInner) < 1e-12) return prism(v, -d2, len);
       // Side walls that come from holes (inner wires of the profile faces).
@@ -1341,7 +1390,7 @@ class OcctKernel final : public Kernel {
       return sweep(faces, base, &t, tag, [&](const TopoDS_Shape& f) {
         return full ? std::make_unique<BRepPrimAPI_MakeRevol>(f, ax, true)
                     : std::make_unique<BRepPrimAPI_MakeRevol>(f, ax, total, true);
-      }, err);
+      }, err, true);
     } catch (const Standard_Failure& e) {
       *err = what(e);
       return nullptr;

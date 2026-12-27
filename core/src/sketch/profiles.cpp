@@ -57,6 +57,19 @@ struct HalfEdge {
 
 }  // namespace
 
+// Box of a circle, or of the drawn part of it.
+static std::array<double, 4> arcBox(const Curve& c) {
+  if (c.full) return {c.cx - c.r, c.cy - c.r, c.cx + c.r, c.cy + c.r};
+  std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
+  auto at = [&](double a) {
+    const double x = c.cx + c.r * std::cos(a), y = c.cy + c.r * std::sin(a);
+    b[0] = std::min(b[0], x), b[1] = std::min(b[1], y), b[2] = std::max(b[2], x), b[3] = std::max(b[3], y);
+  };
+  at(c.a0), at(c.a1);
+  for (double q = std::ceil(c.a0 / (kPi / 2)) * (kPi / 2); q < c.a1; q += kPi / 2) at(q);
+  return b;
+}
+
 std::vector<Region> Sketch::regions() const {
   std::vector<Curve> curves;
   double minx = 1e300, miny = 1e300, maxx = -1e300, maxy = -1e300;
@@ -114,8 +127,11 @@ std::vector<Region> Sketch::regions() const {
       c.a0 = e.a0;
       c.a1 = e.a1;
       if (c.a1 <= c.a0) c.a1 += kTwoPi;
-      grow(c.cx - c.r, c.cy - c.r);
-      grow(c.cx + c.r, c.cy + c.r);
+      // Only what is drawn: a nearly straight arc belongs to a circle of a hundred metres, and
+      // all tolerances below follow from this size.
+      const auto b = arcBox(c);
+      grow(b[0], b[1]);
+      grow(b[2], b[3]);
     }
     curves.push_back(c);
   }
@@ -342,7 +358,8 @@ std::vector<Region> Sketch::regions() const {
     if (c.isLine && !c.sampled) {
       box[i] = {std::min(c.x1, c.x2) - m, std::min(c.y1, c.y2) - m, std::max(c.x1, c.x2) + m, std::max(c.y1, c.y2) + m};
     } else if (!c.sampled) {
-      box[i] = {c.cx - c.r - m, c.cy - c.r - m, c.cx + c.r + m, c.cy + c.r + m};
+      const auto b = arcBox(c);
+      box[i] = {b[0] - m, b[1] - m, b[2] + m, b[3] + m};
     } else {
       std::array<double, 4> b{1e300, 1e300, -1e300, -1e300};
       for (auto& q : sampleCurve(*this, *c.ent, 16)) {

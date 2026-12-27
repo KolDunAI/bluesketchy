@@ -290,3 +290,11 @@ TEST_CASE("picture: extruded, and the body follows a new trace") {
   bs_image_close(im);
   bs_doc_close(d);
 }
+
+TEST_CASE("sketch: a nearly straight arc does not blur the regions") {
+  Fixture f;
+  int64_t r[4], id;
+  REQUIRE(f.sk.addRect(0, 0, 2, 2, r).ok());
+  REQUIRE(f.sk.addArc(0, 1e4 + 5, 1e4, -kPi / 2 - 1e-3, -kPi / 2 + 1e-3, &id).ok());
+  CHECK(f.sk.regions().size() == 1);
+}
