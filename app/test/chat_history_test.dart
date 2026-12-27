@@ -75,7 +75,7 @@ void main() {
       allOf(contains('Пользователь: сделай лампу'), contains('другом проекте («Лампа»)'), contains('Проект: Кот')),
     );
     final all = await a.history.list();
-    expect([for (final c in all) c.project], ['/p/2.bsk', '/p/1.bsk', '/p/1.bsk']);
+    expect([for (final c in all) c.project], ['/p/2.bsk', '/p/1.bsk', '/p/1.bsk'].map(projectKeyOf));
     await a.detach(cat);
     a.dispose();
     lamp.dispose();
@@ -90,7 +90,7 @@ void main() {
     await a.connect();
     expect(agent.last('session/load')['sessionId'], 's9');
     final c = (await a.history.list()).single;
-    expect((c.title, c.sessionId, c.project), ('раньше', 's9', '/p/1.bsk'));
+    expect((c.title, c.sessionId, c.project), ('раньше', 's9', projectKeyOf('/p/1.bsk')));
     await a.detach(lamp);
     a.dispose();
     lamp.dispose();
