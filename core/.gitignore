@@ -1,0 +1,4 @@
+build*/
+*.bsk.tmp
+third_party/occt/
+third_party/occt-build/

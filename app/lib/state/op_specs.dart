@@ -1,0 +1,192 @@
+import '../core/core_api.dart';
+
+/// Вид поля операции, описанной таблицей (инструменты ядра 0.14).
+enum FieldKind {
+  /// Выражение длины, угла или числа (строка для ядра).
+  length,
+  angle,
+  number,
+  toggle,
+  choice,
+
+  /// Ссылки, выбираемые касанием: грани, тела, плоскость, точка, путь,
+  /// профили (области чертежей и плоские грани, по порядку).
+  faces,
+  bodies,
+  plane,
+  point,
+  path,
+  profiles,
+
+  /// Направление: ось, прямое ребро, отрезок чертежа.
+  axis,
+
+  /// Чертёж (id) — выбор чипом.
+  sketch,
+
+  /// Точка на плоскости (u, v), два числа.
+  position,
+}
+
+class OpField {
+  const OpField(this.key, this.label, this.kind,
+      {this.def, this.choices = const [], this.when, this.required = false, this.hint});
+  final String key;
+  final String label;
+  final FieldKind kind;
+  final Object? def;
+  final List<(String, String)> choices;
+
+  /// Поле участвует, только если выполнено условие (по текущим значениям).
+  final bool Function(Map<String, Object?> v)? when;
+
+  /// Без него операция не готова (для ссылок).
+  final bool required;
+
+  /// Подсказка, что коснуться.
+  final String? hint;
+
+  bool get isPick => switch (kind) {
+        FieldKind.faces ||
+        FieldKind.bodies ||
+        FieldKind.plane ||
+        FieldKind.point ||
+        FieldKind.axis ||
+        FieldKind.path ||
+        FieldKind.profiles =>
+          true,
+        _ => false,
+      };
+
+  bool get isList => kind == FieldKind.faces || kind == FieldKind.bodies || kind == FieldKind.path || kind == FieldKind.profiles;
+
+  bool active(Map<String, Object?> v) => when?.call(v) ?? true;
+}
+
+const _ops = [('new', 'Новое тело'), ('join', 'Объединить'), ('cut', 'Вычесть'), ('intersect', 'Пересечь')];
+
+bool _shape(Map<String, Object?> v, List<String> s) => s.contains(v['shape']);
+
+/// Операция ядра, панель которой строится по таблице полей.
+class OpSpec {
+  const OpSpec(this.type, this.title, this.fields);
+  final FeatureType type;
+  final String title;
+  final List<OpField> fields;
+
+  Map<String, Object?> defaults({Map<String, Object?> preset = const {}}) => {
+        for (final f in fields)
+          if (f.def != null) f.key: f.def is List ? [...(f.def as List)] : f.def
+          else if (f.isList) f.key: <String>[],
+        ...preset,
+      };
+
+  static OpSpec? of(FeatureType t) => all.where((s) => s.type == t).firstOrNull;
+
+  static const all = <OpSpec>[
+    OpSpec(FeatureType.ucs, 'Система координат', [
+      OpField('origin', 'Начало', FieldKind.point, def: 'origin', hint: 'вершина, центр кругового ребра или точка'),
+      OpField('z', 'Ось Z', FieldKind.axis, hint: 'ребро, ось или отрезок (необязательно)'),
+      OpField('x', 'Ось X', FieldKind.axis, hint: 'ребро, ось или отрезок (необязательно)'),
+      OpField('flip_x', 'Развернуть X', FieldKind.toggle, def: false),
+    ]),
+    OpSpec(FeatureType.primitive, 'Примитив', [
+      OpField('shape', 'Форма', FieldKind.choice, def: 'box', choices: [
+        ('box', 'Параллелепипед'),
+        ('cylinder', 'Цилиндр'),
+        ('sphere', 'Сфера'),
+        ('torus', 'Тор'),
+        ('cone', 'Конус'),
+      ]),
+      OpField('plane', 'Плоскость', FieldKind.plane, def: 'origin/xy', hint: 'плоская грань или плоскость'),
+      OpField('position', 'Положение на плоскости (u, v)', FieldKind.position, def: [0.0, 0.0]),
+      OpField('centered', 'От центра основания', FieldKind.toggle, def: false, when: _isBox),
+      OpField('width', 'Ширина', FieldKind.length, def: '20 mm', when: _isBox),
+      OpField('length', 'Длина', FieldKind.length, def: '20 mm', when: _isBox),
+      OpField('height', 'Высота', FieldKind.length, def: '20 mm', when: _hasHeight),
+      OpField('radius', 'Радиус', FieldKind.length, def: '10 mm', when: _hasRadius),
+      OpField('radius2', 'Радиус 2', FieldKind.length, def: '3 mm', when: _hasRadius2),
+      OpField('flip', 'В другую сторону', FieldKind.toggle, def: false),
+      OpField('operation', 'Результат', FieldKind.choice, def: 'new', choices: _ops),
+    ]),
+    OpSpec(FeatureType.shell, 'Оболочка', [
+      OpField('faces', 'Убрать грани', FieldKind.faces, required: true, hint: 'грани, которые станут открытыми'),
+      OpField('thickness', 'Толщина стенки', FieldKind.length, def: '1 mm'),
+      OpField('direction', 'Стенки', FieldKind.choice, def: 'inside', choices: [('inside', 'Внутрь'), ('outside', 'Наружу')]),
+    ]),
+    OpSpec(FeatureType.draft, 'Уклон', [
+      OpField('faces', 'Грани', FieldKind.faces, required: true, hint: 'боковые грани'),
+      OpField('plane', 'Нейтральная плоскость', FieldKind.plane, def: 'origin/xy', hint: 'плоская грань или плоскость'),
+      OpField('angle', 'Угол', FieldKind.angle, def: '3 deg'),
+      OpField('flip', 'Обратное направление', FieldKind.toggle, def: false),
+    ]),
+    OpSpec(FeatureType.offsetFace, 'Сместить грань', [
+      OpField('faces', 'Грани', FieldKind.faces, required: true, hint: 'плоские грани'),
+      OpField('distance', 'Смещение', FieldKind.length, def: '1 mm'),
+    ]),
+    OpSpec(FeatureType.thicken, 'Придать толщину', [
+      OpField('faces', 'Грани', FieldKind.faces, required: true, hint: 'грани тела'),
+      OpField('thickness', 'Толщина', FieldKind.length, def: '2 mm'),
+      OpField('direction', 'Сторона', FieldKind.choice, def: 'one', choices: [('one', 'В одну'), ('symmetric', 'Симметрично')]),
+      OpField('operation', 'Результат', FieldKind.choice, def: 'new', choices: _ops),
+    ]),
+    OpSpec(FeatureType.scaleBody, 'Масштаб тела', [
+      OpField('bodies', 'Тела', FieldKind.bodies, required: true, hint: 'тела'),
+      OpField('point', 'Центр', FieldKind.point, def: 'origin', hint: 'вершина или центр кругового ребра'),
+      OpField('nonuniform', 'По осям отдельно', FieldKind.toggle, def: false),
+      OpField('scale', 'Масштаб', FieldKind.number, def: '2', when: _uniform),
+      OpField('scale_x', 'Масштаб X', FieldKind.number, def: '1', when: _nonuniform),
+      OpField('scale_y', 'Масштаб Y', FieldKind.number, def: '1', when: _nonuniform),
+      OpField('scale_z', 'Масштаб Z', FieldKind.number, def: '1', when: _nonuniform),
+    ]),
+    OpSpec(FeatureType.loft, 'Лофт', [
+      OpField('profiles', 'Профили по порядку', FieldKind.profiles, required: true,
+          hint: 'области чертежей или плоские грани, по порядку'),
+      OpField('ruled', 'Прямые переходы', FieldKind.toggle, def: false),
+      OpField('closed', 'Замкнуть', FieldKind.toggle, def: false),
+      OpField('operation', 'Результат', FieldKind.choice, def: 'new', choices: _ops),
+    ]),
+    OpSpec(FeatureType.hole, 'Отверстие', [
+      OpField('sketch', 'Центры — точки чертежа', FieldKind.sketch),
+      OpField('type', 'Вид', FieldKind.choice, def: 'simple', choices: [
+        ('simple', 'Простое'),
+        ('counterbore', 'С цековкой'),
+        ('countersink', 'С зенковкой'),
+      ]),
+      OpField('diameter', 'Диаметр', FieldKind.length, def: '5 mm'),
+      OpField('extent', 'Глубина', FieldKind.choice, def: 'distance', choices: [('distance', 'На глубину'), ('through_all', 'Насквозь')]),
+      OpField('depth', 'Глубина', FieldKind.length, def: '10 mm', when: _notThrough),
+      OpField('tip_angle', 'Угол конца', FieldKind.angle, def: '118 deg', when: _notThrough),
+      OpField('cb_diameter', 'Диаметр цековки', FieldKind.length, def: '9 mm', when: _cb),
+      OpField('cb_depth', 'Глубина цековки', FieldKind.length, def: '3 mm', when: _cb),
+      OpField('cs_diameter', 'Диаметр зенковки', FieldKind.length, def: '10 mm', when: _cs),
+      OpField('cs_angle', 'Угол зенковки', FieldKind.angle, def: '90 deg', when: _cs),
+      OpField('flip', 'По нормали чертежа', FieldKind.toggle, def: false),
+    ]),
+    OpSpec(FeatureType.coil, 'Пружина', [
+      OpField('plane', 'Плоскость основания', FieldKind.plane, def: 'origin/xy', hint: 'плоская грань или плоскость'),
+      OpField('position', 'Центр на плоскости (u, v)', FieldKind.position, def: [0.0, 0.0]),
+      OpField('diameter', 'Диаметр', FieldKind.length, def: '20 mm'),
+      OpField('pitch', 'Шаг', FieldKind.length, def: '5 mm'),
+      OpField('turns', 'Витки', FieldKind.number, def: '5'),
+      OpField('section', 'Диаметр сечения', FieldKind.length, def: '2 mm'),
+      OpField('operation', 'Результат', FieldKind.choice, def: 'new', choices: _ops),
+    ]),
+    OpSpec(FeatureType.pipe, 'Труба', [
+      OpField('path', 'Путь', FieldKind.path, required: true, hint: 'рёбра или линии чертежей одной цепочкой'),
+      OpField('diameter', 'Диаметр', FieldKind.length, def: '5 mm'),
+      OpField('inner_diameter', 'Внутренний диаметр', FieldKind.length, def: '0 mm'),
+      OpField('operation', 'Результат', FieldKind.choice, def: 'new', choices: _ops),
+    ]),
+  ];
+}
+
+bool _isBox(Map<String, Object?> v) => _shape(v, ['box']);
+bool _hasHeight(Map<String, Object?> v) => _shape(v, ['box', 'cylinder', 'cone']);
+bool _hasRadius(Map<String, Object?> v) => _shape(v, ['cylinder', 'sphere', 'torus', 'cone']);
+bool _hasRadius2(Map<String, Object?> v) => _shape(v, ['torus', 'cone']);
+bool _uniform(Map<String, Object?> v) => v['nonuniform'] != true;
+bool _nonuniform(Map<String, Object?> v) => v['nonuniform'] == true;
+bool _notThrough(Map<String, Object?> v) => v['extent'] != 'through_all';
+bool _cb(Map<String, Object?> v) => v['type'] == 'counterbore';
+bool _cs(Map<String, Object?> v) => v['type'] == 'countersink';

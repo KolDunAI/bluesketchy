@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "bluesketch": {
+      "command": "python",
+      "args": ["D:\\Dev\\Flutter\\BlueSketchy\\mcp\\bluesketch_mcp.py"],
+      "env": {
+        "BLUESKETCH_MODELS_DIR": "D:\\Dev\\Flutter\\BlueSketchy\\models"
+      }
+    }
+  }
+}

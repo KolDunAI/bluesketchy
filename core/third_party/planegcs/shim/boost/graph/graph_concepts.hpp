@@ -1,0 +1,2 @@
+// BlueSketch shim
+#pragma once

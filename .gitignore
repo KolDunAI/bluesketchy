@@ -1,0 +1,48 @@
+# Секреты и ключи подписи
+/start.bat
+.env
+.env.*
+key.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# Сборка
+build/
+/build-*/
+.dart_tool/
+.gradle/
+.kotlin/
+.cxx/
+__pycache__/
+*.pyc
+node_modules/
+
+# OpenCASCADE: собирается core/tools/build_occt.cmake; в рабочих копиях это ссылка на папку,
+# поэтому без косой черты в конце
+/core/third_party/occt
+/core/third_party/occt-build
+
+# Резервные копии, архивы, отчёты о сбоях
+/backup-pre-*/
+/outputs_gpu/
+*.tgz
+*.tar.gz
+crash.txt
+
+# Личные модели и исходники графики (остаются только на ПК)
+/models/*
+!/models/guitar-zipper-pull.bsk
+*.psd
+
+# Рабочие копии веток (tools/new-worktree.ps1)
+/worktrees/
+
+# Отдельный репозиторий KolDunAI/flutter-agent-client_protocol_chat
+/packages/agent_client_protocol_chat/
+
+# Настройки конкретного ПК
+/.agent-hub/
+/.claude/
+/CLAUDE.md

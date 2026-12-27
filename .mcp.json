@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "bluesketch-app": {
+      "command": "node",
+      "args": [
+        "mcp/bluesketch_app.mjs"
+      ]
+    },
+    "bluesketch": {
+      "command": "python",
+      "args": [
+        "mcp/bluesketch_mcp.py"
+      ],
+      "env": {
+        "BLUESKETCH_MODELS_DIR": "models"
+      }
+    }
+  }
+}
