@@ -14,7 +14,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'paint.dart';
+import 'picture.dart';
 export 'paint.dart';
+export 'picture.dart';
 
 // ---------------------------------------------------------------------------
 // Общие типы
@@ -223,6 +225,8 @@ enum FeatureType {
   plane,
   axis,
   point,
+  /// Фото на плоскости, образец для рисования (0.33).
+  image,
   moveBody('move_body'),
   splitBody('split_body'),
   patternLinear('pattern_linear'),
@@ -555,6 +559,8 @@ class SkEntityFlags {
   /// 0.29: пунктирная проекция — держит ограничения и привязки, в области
   /// не входит. Без флага проекция сплошная и ограничивает области.
   static const passive = 256;
+  /// 0.33: линия картинки: стоит на месте, двигается только вся картинка.
+  static const picture = 512;
 }
 
 /// bs_sk_entity — копия строки снимка. g: point x,y | line x1,y1,x2,y2 |
@@ -614,6 +620,7 @@ class SkEntity {
   bool get merged => flags & SkEntityFlags.merged != 0;
   bool get broken => flags & SkEntityFlags.broken != 0;
   bool get passive => flags & SkEntityFlags.passive != 0;
+  bool get picture => flags & SkEntityFlags.picture != 0;
 
   /// Проекция ребра модели (не встроенная ось): пунктирная, сплошная или
   /// сломанная.
@@ -776,7 +783,14 @@ class SkProfile {
     required this.area,
     required this.outer,
     this.holes = const [],
+    this.picture = 0,
+    this.material = false,
   });
+
+  /// Картинка, контуры которой ограничивают область (0.33), и входит ли
+  /// область в выбранную часть картинки (иначе это дыра или фон).
+  final int picture;
+  final bool material;
 
   /// Устойчивое имя области, кладётся в params выдавливания как есть.
   final String id;
@@ -794,6 +808,8 @@ class SkProfile {
       area: (j['area'] as num?)?.toDouble() ?? 0,
       outer: poly(j['outer']),
       holes: [for (final h in (j['holes'] as List? ?? const [])) poly(h)],
+      picture: (j['picture'] as num?)?.toInt() ?? 0,
+      material: j['material'] == true,
     );
   }
 }
@@ -921,6 +937,16 @@ abstract class SketchSession {
   void undo();
   void redo();
   ({bool canUndo, bool canRedo}) get undoState;
+
+  // Картинки (0.33).
+  List<SketchPicture> pictures();
+
+  /// Контуры картинки — в чертёж, одним шагом отмены. [replace] — картинка,
+  /// вместо которой они встают (её id сохраняется). Возвращает id.
+  int setPicture(CorePicture picture, Map<String, Object?> options, {int replace = 0});
+
+  /// Сделать линии картинки обычными.
+  void unlinkPicture(int id);
 
   int addPoint(Vec2 p);
   int addLine(Vec2 a, Vec2 b);
@@ -1553,6 +1579,10 @@ abstract class CoreDocument {
   /// [exportStl]. Тело режется на замкнутые части по цветам.
   int export3mf(String path, {StlQuality quality = StlQuality.normal, List<int> bodyIds = const []});
 
+  /// Видимые фото на плоскостях (0.33). [params] — операция, которую сейчас
+  /// ставят ([feature] 0) или правят.
+  List<PlacedImage> images({Map<String, Object?>? params, int feature = 0});
+
   /// Правила покраски (0.30).
   List<PaintRule> paint();
 
@@ -1590,6 +1620,10 @@ abstract class BlueSketchCore {
 
   /// Все события ядра (один глобальный колбэк).
   Stream<CoreEvent> get events;
+
+  /// Открыть картинку для обводки (0.33): текст SVG или точки RGBA.
+  CorePicture openSvg(Uint8List text);
+  CorePicture openPixels(Uint8List rgba, int width, int height);
 
   CoreDocument newDocument({String? name, String units = 'mm'});
   Future<(CoreDocument, OpenFlags)> open(String path);

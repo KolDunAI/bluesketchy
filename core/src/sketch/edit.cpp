@@ -202,6 +202,7 @@ void Sketch::deleteEntitiesNoUndo(const std::vector<int64_t>& ids) {
   });
   patternsOnDelete(del);
   for (int64_t id : del) ents_.erase(id);
+  dropEmptyPictures();
   touch();
 }
 
@@ -420,13 +421,44 @@ Status Sketch::trimOrBreak(int64_t id, double x, double y, bool trim, json* out)
   return Status::Ok();
 }
 
-Status Sketch::trim(int64_t id, double x, double y, json* out) { return trimOrBreak(id, x, y, true, out); }
-Status Sketch::breakAt(int64_t id, double x, double y, json* out) { return trimOrBreak(id, x, y, false, out); }
+// Pieces of a picture's curve stay in the picture: fixed, so nothing has to hold them together.
+Status Sketch::cutCurve(int64_t id, double x, double y, bool trim, json* out) {
+  const Entity* e = entity(id);
+  const int64_t pic = e ? e->picture : 0;
+  const int8_t side = e ? e->side : 0;
+  const int64_t mark = cons_.empty() ? 0 : cons_.rbegin()->first;
+  Status st = trimOrBreak(id, x, y, trim, out);
+  if (!st.ok() || !pic) return st;
+  std::vector<int64_t> pieces{id};
+  for (auto& c : (*out)["created"]) pieces.push_back(c.get<int64_t>());
+  std::set<int64_t> mine;
+  for (int64_t pid : pieces) {
+    auto it = ents_.find(pid);
+    if (it == ents_.end()) continue;
+    it->second.picture = pic, it->second.side = side;
+    mine.insert(pid);
+    for (int64_t q : pointsOf(it->second)) ents_[q].picture = pic, mine.insert(q);
+  }
+  dropConstraints([&](const Constraint& c) {
+    if (c.id <= mark) return false;
+    for (int k = 0; k < c.nrefs; ++k)
+      if (mine.count(c.refs[k])) return true;
+    return false;
+  });
+  dropEmptyPictures();
+  touch();
+  solve();
+  return st;
+}
+
+Status Sketch::trim(int64_t id, double x, double y, json* out) { return cutCurve(id, x, y, true, out); }
+Status Sketch::breakAt(int64_t id, double x, double y, json* out) { return cutCurve(id, x, y, false, out); }
 
 Status Sketch::extend(int64_t id, double x, double y, json* out) {
   const Entity* e = entity(id);
   if (!e || (e->type != Line && e->type != Arc)) return Status::Err(BS_ERR_INVALID_ARG, "Выберите отрезок или дугу");
   if (e->external) return Status::Err(BS_ERR_INVALID_ARG, "Спроецированную геометрию менять нельзя");
+  if (e->picture) return Status::Err(BS_ERR_INVALID_ARG, "Контуры картинки закреплены. Чтобы менять линии по одной, сделайте их обычными");
   G g;
   geomOf(*this, id, &g);
   double end = g.type == Line ? 1 : g.span();
@@ -489,6 +521,7 @@ Status Sketch::corner(int64_t a, int64_t b, double r, double d1, double d2, bool
   const Entity* eb = entity(b);
   if (!ea || !eb || ea->type != Line || eb->type != Line || a == b)
     return Status::Err(BS_ERR_INVALID_ARG, "Выберите два отрезка, образующих угол");
+  if (ea->picture || eb->picture) return Status::Err(BS_ERR_INVALID_ARG, "Контуры картинки закреплены. Чтобы менять линии по одной, сделайте их обычными");
   if (fillet ? !(r > 0) : !(d1 > 0 && d2 > 0)) return Status::Err(BS_ERR_INVALID_ARG, "Размер должен быть больше нуля");
   G ga, gb;
   geomOf(*this, a, &ga);
@@ -611,6 +644,7 @@ Status Sketch::offset(const std::vector<int64_t>& idsIn, double dist, double sx,
     if (e && (e->type == Line || e->type == Arc || e->type == Circle)) ids.push_back(id);
   }
   if (ids.empty()) return Status::Err(BS_ERR_INVALID_ARG, "Выберите отрезки, дуги или окружности");
+  if (Status b = fewPictureCurves(ids); !b.ok()) return b;
   // Order the chain end to end; remember the direction of travel per curve.
   struct C {
     int64_t id;
@@ -855,6 +889,7 @@ Status Sketch::transformSel(const std::vector<int64_t>& idsIn, double dx, double
     *ry = cy + px * sa + py * ca + dy;
   };
   bool rot = std::abs(std::remainder(angle, kTwoPi)) > 1e-9;
+  if (!copy) wholePictures(ids);  // a picture moves as one
   pushUndo();
   if (copy) {
     // Copies keep their shape constraints; sizes are not linked to the source.
@@ -871,11 +906,13 @@ Status Sketch::transformSel(const std::vector<int64_t>& idsIn, double dx, double
         ents_[e.pts[2]].x = cx0 + e.r * std::cos(e.a1), ents_[e.pts[2]].y = cy0 + e.r * std::sin(e.a1);
       }
     }
+    if (!pics_.empty()) copyPictures(ids, created, dx, dy, angle, cx, cy, scale);
     touch();
     solve();
     *out = {{"created", created}};
     return Status::Ok();
   }
+  for (int64_t p : picturesOf(ids)) placePicture(p, dx, dy, angle, cx, cy, scale);
   // In place: move the points; external ties may pull them back in the solve.
   std::set<int64_t> pts;
   for (int64_t id : ids) {

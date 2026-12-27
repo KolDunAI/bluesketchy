@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bluesketch/agent/mcp_server.dart';
 import 'package:bluesketch/agent/model_guide.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Host implements ModelToolHost {
   _Host(this.core, this.doc, this.dir);
+  @override
   final FfiCore core;
   @override
   CoreDocument? doc;
@@ -28,6 +30,8 @@ class _Host implements ModelToolHost {
   void afterEdit() {}
   @override
   Future<String> outputDir() async => dir.path;
+  @override
+  Future<Uint8List> readPicture(String path) => File(path).readAsBytes();
 }
 
 void main() {
@@ -195,7 +199,7 @@ void main() {
       expect((await post(list, token: srv.token, origin: 'http://evil')).$1, 403);
       final (code, text) = await post(list, token: srv.token);
       expect(code, 200);
-      expect(((jsonDecode(text) as Map)['result'] as Map)['tools'], hasLength(19));
+      expect(((jsonDecode(text) as Map)['result'] as Map)['tools'], hasLength(20));
       expect((await post({'jsonrpc': '2.0', 'method': 'notifications/initialized'}, token: srv.token)).$1, 202);
       cl.close(force: true);
       await srv.close();

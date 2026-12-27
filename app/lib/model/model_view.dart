@@ -13,6 +13,7 @@ import '../core/core_api.dart';
 import 'gpu_view.dart';
 import 'light_view.dart';
 import 'op_handles.dart';
+import '../canvas/blueprint_painter.dart' show paintPlacedImage;
 import '../state/editor_controller.dart' show Sketch3d, SketchPick;
 import 'pick.dart';
 export 'pick.dart';
@@ -378,6 +379,7 @@ class ModelView extends StatefulWidget {
     this.selectedLight,
     this.onPickLight,
     this.onOpenLight,
+    this.images = const [],
   });
 
   /// Выбранный источник света (id операции); касание по источнику и
@@ -385,6 +387,9 @@ class ModelView extends StatefulWidget {
   final int? selectedLight;
   final ValueChanged<int>? onPickLight;
   final ValueChanged<int>? onOpenLight;
+
+  /// Фото на плоскостях.
+  final List<(PlacedImage, ui.Image)> images;
 
   /// Стрелки операции: тянут — меняется параметр (с привязкой к вершинам
   /// и рёбрам модели). [onHandle] с done = true — отпустили.
@@ -1313,6 +1318,7 @@ class ModelViewState extends State<ModelView> {
                         return CustomPaint(
                           painter: ScenePainter(
                             faces: faces,
+                            images: widget.images,
                             focusSketch: widget.focusSketch,
                             focusPlane: widget.focusPlane,
                             showHiddenEdges:
@@ -1410,12 +1416,17 @@ class ScenePainter extends CustomPainter {
     this.lit = false,
     this.lights = const [],
     this.selectedLight,
+    this.images = const [],
   });
 
   /// Источники света; [lit] — картинка граней уже освещена ими.
   final List<SceneLight> lights;
   final int? selectedLight;
   final bool lit;
+
+  /// Фото на плоскостях; за телами или перед ними — смотря с какой
+  /// стороны от плоскости тела и зритель.
+  final List<(PlacedImage, ui.Image)> images;
 
   /// Рёбра тел и очерк (режим «Без рёбер» — нет).
   final bool edges;
@@ -1467,6 +1478,7 @@ class ScenePainter extends CustomPainter {
     _paintAxes(canvas, center);
     final s = scene;
     if (s == null) {
+      _paintImages(canvas, center, null, front: false);
       _paintPickLines(canvas, center, size);
       return;
     }
@@ -1475,6 +1487,7 @@ class ScenePainter extends CustomPainter {
     final cy = math.cos(camera.yaw), sy = math.sin(camera.yaw);
     final cp = math.cos(camera.pitch), sp = math.sin(camera.pitch);
     final view = [-sy * cp, -cy * cp, sp]; // направление на зрителя
+    _paintImages(canvas, center, s, front: false);
     // лист подсвеченного чертежа — под телами (тела его закрывают)
     _paintFocusSheet(canvas, center, s, lines: false);
     final f = faces;
@@ -1557,6 +1570,7 @@ class ScenePainter extends CustomPainter {
         _paintEdges(canvas, center, b, zb!, view);
       }
     }
+    _paintImages(canvas, center, s, front: true);
     final g = ghost;
     if (g != null && !coarse) {
       for (final b in g.bodies) {
@@ -1626,6 +1640,80 @@ class ScenePainter extends CustomPainter {
       selected: selectedLight,
       lit: lit,
     );
+  }
+
+  static final _bounds = Expando<List<double>>();
+
+  /// Коробка всех тел: x0, y0, z0, x1, y1, z1 (кэш по сцене).
+  static List<double> _boundsOf(Scene s) => _bounds[s] ??= () {
+    final b = [
+      for (var i = 0; i < 6; i++) i < 3 ? double.infinity : -double.infinity,
+    ];
+    for (final body in s.bodies) {
+      final p = body.positions;
+      for (var i = 0; i + 2 < p.length; i += 3) {
+        for (var k = 0; k < 3; k++) {
+          if (p[i + k] < b[k]) b[k] = p[i + k];
+          if (p[i + k] > b[k + 3]) b[k + 3] = p[i + k];
+        }
+      }
+    }
+    return b;
+  }();
+
+  void _paintImages(
+    Canvas canvas,
+    Offset center,
+    Scene? s, {
+    required bool front,
+  }) {
+    if (images.isEmpty) return;
+    final cp = math.cos(camera.pitch);
+    final view = [
+      -math.sin(camera.yaw) * cp,
+      -math.cos(camera.yaw) * cp,
+      math.sin(camera.pitch),
+    ];
+    for (final (im, pic) in images) {
+      final x = im.x, y = im.y, o = im.o;
+      final n = [
+        x[1] * y[2] - x[2] * y[1],
+        x[2] * y[0] - x[0] * y[2],
+        x[0] * y[1] - x[1] * y[0],
+      ];
+      final side =
+          n[0] * view[0] + n[1] * view[1] + n[2] * view[2] >= 0 ? 1.0 : -1.0;
+      var ahead = false; // все тела — по ту сторону от зрителя
+      if (s != null && s.bodies.isNotEmpty) {
+        final b = _boundsOf(s);
+        var far = 0.0;
+        for (var k = 0; k < 3; k++) {
+          final d = n[k] * side;
+          far += d * ((d > 0 ? b[k + 3] : b[k]) - o[k]);
+        }
+        ahead = far <= 1e-3;
+      }
+      if (ahead != front) continue;
+      Offset at(double u, double v) {
+        final p = camera.project(
+          o[0] + u * x[0] + v * y[0],
+          o[1] + u * x[1] + v * y[1],
+          o[2] + u * x[2] + v * y[2],
+          center,
+        );
+        return Offset(p.$1, p.$2);
+      }
+
+      final c0 = at(0, 0);
+      paintPlacedImage(
+        canvas,
+        pic,
+        c0,
+        at(im.width, 0) - c0,
+        at(0, im.height) - c0,
+        im.opacity,
+      );
+    }
   }
 
   /// Подсветка чертежа: синий лист по его плоскости с сеткой через 10 мм
@@ -2270,6 +2358,7 @@ class ScenePainter extends CustomPainter {
   @override
   bool shouldRepaint(ScenePainter o) =>
       o.faces != faces ||
+      !listEquals(o.images, images) ||
       o.focusSketch != focusSketch ||
       o.focusPlane != focusPlane ||
       o.showHiddenEdges != showHiddenEdges ||

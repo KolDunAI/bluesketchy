@@ -34,6 +34,7 @@ const std::map<std::string, std::map<std::string, int32_t>>& exprFields() {
       {"revolve", {{"/angle", kDimAngle}, {"/angle2", kDimAngle}, {"/start_angle", kDimAngle}, {"/end_angle", kDimAngle}}},
       {"fillet", {{"/radius", kDimLength}}},
       {"chamfer", {{"/distance", kDimLength}, {"/distance2", kDimLength}, {"/angle", kDimAngle}}},
+      {"image", {{"/x", kDimLength}, {"/y", kDimLength}, {"/width", kDimLength}, {"/angle", kDimAngle}}},
       {"plane", {{"/offset", kDimLength}, {"/angle", kDimAngle}}},
       {"move_body", {{"/translate/0", kDimLength}, {"/translate/1", kDimLength}, {"/translate/2", kDimLength}, {"/angle", kDimAngle}}},
       {"shadow_cut", {{"/keep_left", kDimLength}, {"/keep_right", kDimLength}, {"/keep_front", kDimLength}, {"/keep_back", kDimLength}, {"/keep_bottom", kDimLength}, {"/keep_top", kDimLength}, {"/bridge_width", kDimLength}, {"/support_gap", kDimLength}, {"/overhang_angle", kDimAngle}, {"/bridge_span", kDimLength}}},
@@ -55,6 +56,9 @@ json defaultsFor(const std::string& type) {
   if (type == "fillet") return {{"edges", json::array()}, {"faces", json::array()}, {"radius", "1 mm"}};
   if (type == "chamfer") return {{"edges", json::array()}, {"mode", "distance"}, {"distance", "1 mm"}};
   if (type == "boolean") return {{"target", nullptr}, {"tools", json::array()}, {"operation", "join"}, {"keep_tools", false}};
+  if (type == "image")
+    return {{"plane", "origin/xy"}, {"source", ""}, {"x", "0 mm"}, {"y", "0 mm"}, {"width", "100 mm"}, {"aspect", 1.0},
+            {"angle", "0 deg"}, {"opacity", 0.6}, {"flip", false}};
   if (type == "plane") return {{"mode", "offset"}, {"refs", json::array({"origin/xy"})}, {"offset", "10 mm"}};
   if (type == "axis") return {{"mode", "two_points"}, {"refs", json::array()}};
   if (type == "point") return {{"mode", "vertex"}, {"refs", json::array()}};
@@ -121,7 +125,7 @@ constexpr double kPi = 3.14159265358979323846;
 const char* typeTitle(const std::string& t) {
   static const std::map<std::string, const char*> m = {
       {"sketch", "Sketch"}, {"extrude", "Extrude"}, {"revolve", "Revolve"}, {"fillet", "Fillet"},
-      {"chamfer", "Chamfer"}, {"boolean", "Combine"}, {"plane", "Plane"}, {"axis", "Axis"},
+      {"chamfer", "Chamfer"}, {"boolean", "Combine"}, {"plane", "Plane"}, {"image", "Picture"}, {"axis", "Axis"},
       {"point", "Point"}, {"move_body", "Move"}, {"split_body", "Split"}, {"sweep", "Sweep"}, {"delete_body", "Delete"},
       {"pattern_linear", "LinearPattern"}, {"pattern_circular", "CircularPattern"}, {"mirror_body", "Mirror"}, {"pattern_path", "PathPattern"},
       {"primitive", "Primitive"}, {"shell", "Shell"}, {"draft", "Draft"}, {"thicken", "Thicken"},

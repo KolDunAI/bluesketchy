@@ -189,6 +189,8 @@ class Document {
   // Serializes saves of this document (one temp file, newest snapshot last).
   std::mutex saveMu;
   // Sketch plane: last computed frame, or resolved now for datum planes.
+  Status numericParams(const std::string& type, const json& in, int64_t replaceId, json* out);
+  Status pictures(const json& extra, int64_t extraId, json* out);
   bool sketchFrame(int64_t featureId, Frame* out, std::string* err) const;
 
   // ---- background jobs: fn runs on its own thread, returns a bs_status.

@@ -17,6 +17,10 @@
 #include "params/params.h"
 #include "util/json.h"
 
+namespace bs::img {
+struct Result;
+}
+
 namespace bs::sk {
 
 enum EType : int32_t {
@@ -48,6 +52,10 @@ struct Entity {
   std::vector<double> weights, knots;
   std::vector<int32_t> mults;
   int32_t degree = 3;
+  // Contour of a picture (pictures.cpp): fixed for the solver. side: the material is to the
+  // left (1) or right (-1) of the curve's own direction, 0 = none.
+  int64_t picture = 0;
+  int8_t side = 0;
 };
 
 // Points owned by a curve (line ends, centre, arc ends, spline poles).
@@ -105,6 +113,15 @@ struct Pattern {
   }
 };
 
+// Contours traced from an SVG or a photo. options: as given to the tracer (img::Options) plus
+// what the app keeps there; "x", "y", "angle", "width" follow moves of the picture.
+struct Picture {
+  int64_t id = 0;
+  json options;
+  double w = 0, h = 0;  // of the source, its own units
+  int pieces = 0;
+};
+
 // One edge of a profile loop (exact geometry for the 3D module).
 struct ProfileSeg {
   int32_t kind = 0;       // 0 line, 1 arc, 2 elliptic arc, 3 spline piece
@@ -129,6 +146,8 @@ struct Region {
   ProfileLoop outer;
   std::vector<ProfileLoop> holes;
   std::array<double, 4> bbox{0, 0, 0, 0};
+  int64_t picture = 0;    // bounded by contours of this picture
+  bool material = false;  // ... and part of what was chosen in it (false: a hole or the space around)
 };
 
 struct SolveInfo {
@@ -258,6 +277,16 @@ class Sketch {
   Status deleteEntities(const std::vector<int64_t>& ids);
   Status setConstruction(const std::vector<int64_t>& ids, bool on);
 
+  // --- pictures (pictures.cpp)
+  // Adds the traced contours, or puts them in place of picture `replace` (same id, so
+  // "picture:<id>" refs go on). out = {"picture","edges","pieces"}.
+  Status setPicture(const img::Result& res, const json& options, double w, double h, int64_t replace, json* out);
+  // The curves become ordinary ones, joined at their ends. Up to kMaxFreeCurves.
+  Status unlinkPicture(int64_t id);
+  json picturesJson() const;
+  const std::map<int64_t, Picture>& pictures() const { return pics_; }
+  static constexpr size_t kMaxFreeCurves = 200;
+
   // --- constraints
   Status addConstraint(int32_t type, const std::vector<int64_t>& refs, int64_t* out, bool autoCreated = false);
   // What one constraint command on a selection means: the constraints to create, in order.
@@ -345,6 +374,7 @@ class Sketch {
   std::map<int64_t, Entity> ents_;
   std::map<int64_t, Constraint> cons_;
   std::map<int64_t, Pattern> pats_;
+  std::map<int64_t, Picture> pics_;
   SolveInfo info_;
 
   // snapshot cache
@@ -358,6 +388,19 @@ class Sketch {
 
   struct Drag;
   std::unique_ptr<Drag> drag_;
+
+  void dropEmptyPictures();
+  std::set<int64_t> picturesOf(const std::vector<int64_t>& ids) const;
+  void wholePictures(std::vector<int64_t>& curves) const;  // adds the rest of touched pictures
+  void placePicture(int64_t id, double dx, double dy, double angle, double cx, double cy, double scale);
+  bool onlyPictures(const std::vector<int64_t>& refs) const;  // nothing there can move
+  Status fewPictureCurves(const std::vector<int64_t>& curves) const;
+  // Copies of whole pictures are pictures of their own.
+  void copyPictures(const std::vector<int64_t>& src, const std::vector<int64_t>& created, double dx, double dy,
+                    double angle, double cx, double cy, double scale);
+  bool packable(const Entity& e) const;
+  json picturesToJson(std::set<int64_t>* packed) const;
+  void picturesFromJson(const json& j);
 
   int64_t newId() { return alloc_(); }
   int64_t addPointRaw(double x, double y, int64_t parent);
@@ -385,6 +428,7 @@ class Sketch {
                         bool construction);
   int64_t addSplineRaw(const std::vector<std::array<double, 2>>& poles, const std::vector<double>& weights,
                        const std::vector<double>& flatKnots, int degree, bool construction);
+  Status cutCurve(int64_t id, double x, double y, bool trim, json* out);
   Status trimOrBreak(int64_t id, double x, double y, bool trim, json* out);
   int64_t pieceOf(int64_t id, double s0, double s1, bool keepId);
   void attachTo(int64_t pt, int64_t other, int64_t otherPt);

@@ -187,6 +187,7 @@ class Builder {
     const std::string& t = in.type;
     if (t == "sketch") return sketch(in, out);
     if (t == "plane") return plane(in, out);
+    if (t == "image") return image(in, out);
     if (t == "axis") return axisFeature(in, out);
     if (t == "point") return pointFeature(in, out);
     if (t == "ucs") return ucs(in, out);
@@ -500,6 +501,28 @@ class Builder {
       if (sit == sketches.end() || fit == st.sketchFrames.end()) {
         *err = "Скетч профиля недоступен";
         return false;
+      }
+      auto groupOf = [&]() -> ProfileGroup& {
+        for (auto& x : *groups)
+          if (x.sketch == sid) return x;
+        groups->push_back({sid, fit->second, {}});
+        return groups->back();
+      };
+      // "picture:<id>": everything chosen in a picture, whatever its contours are now.
+      if (rid.rfind("picture:", 0) == 0) {
+        const std::string pid = rid.substr(8);
+        bool any = false;
+        for (auto& reg : sit->second->regions) {
+          if (!reg.material || std::to_string(reg.picture) != pid) continue;
+          any = true;
+          auto& have = groupOf().regions;
+          if (std::none_of(have.begin(), have.end(), [&](auto& x) { return x.id == reg.id; })) have.push_back(reg);
+        }
+        if (!any) {
+          *err = "В чертеже нет картинки, из которой взят профиль";
+          return false;
+        }
+        continue;
       }
       const sk::Region* found = nullptr;
       for (auto& reg : sit->second->regions)
@@ -1020,9 +1043,13 @@ class Builder {
     int bridged = 0, dropped = 0, left = 0, hanging = 0, supports = 0, bars = 0, cut = 0;
     size_t extra = 0;
     std::vector<int64_t> made;
+    bool closed = false;  // the uncut margins cover a whole body
     for (int64_t b : ids) {
       if (b == glowing) return fail(out, "Это тело само светит: выберите другое тело для выреза");
       c.body = st.bodies[b];
+      double bb[6];
+      K->bbox(c.body, bb);
+      for (int k = 0; k < 3; ++k) closed |= bb[k] + c.keepLo[k] > bb[3 + k] - c.keepHi[k] - 0.01;
       geom::ShadowCutOut r;
       if (!K->shadowCut(c, &r, &err)) return fail(out, err);
       if (c.wasteOnly && r.nothing) continue;
@@ -1043,7 +1070,8 @@ class Builder {
     out.bodies.insert(out.bodies.end(), made.begin(), made.end());
     if (!cut) {
       out.status = "warning";
-      out.message = "Вырезать нечего: лучи не проходят через тело вокруг выбранной области";
+      out.message = closed ? "Вырезать нечего: отступы «не трогать» закрывают всё тело, уменьшите их"
+                           : "Вырезать нечего: лучи не проходят через тело вокруг выбранной области";
       return;
     }
     std::string msg;
@@ -1376,6 +1404,18 @@ class Builder {
   }
 
   // User coordinate system: origin + optional X and Z directions.
+  // A picture lying on a plane as a reference: not geometry, st is left alone. The frame is that
+  // of its plane; the place on it is worked out where it is asked for (Document::pictures).
+  void image(const FIn& in, FeatureOut& out) {
+    std::string err;
+    const auto it = in.p.find("plane");
+    Frame f;
+    if (!resolvePlane(it != in.p.end() && it->is_string() ? it->get<std::string>() : "origin/xy", &f, &err)) return fail(out, err);
+    if (!(num(in.p, "width", 100) > 0)) return fail(out, "Ширина картинки должна быть больше нуля");
+    out.frame = f;
+    out.frameOk = true;
+  }
+
   void ucs(const FIn& in, FeatureOut& out) {
     const json& p = in.p;
     std::string err;
@@ -2168,11 +2208,11 @@ void Document::recompute() {
   bool need3d = false;
   for (auto& in : plan)
     if (in.preStatus.empty() && in.type != "sketch" && in.type != "plane" && in.type != "axis" && in.type != "point" &&
-        in.type != "light")
+        in.type != "light" && in.type != "image")
       need3d = true;
     else if (in.preStatus.empty() && in.type == "light" && in.p.value("kind", "") == "object")
       need3d = true;
-    else if (in.preStatus.empty() && (in.type == "axis" || in.type == "point" || in.type == "plane") &&
+    else if (in.preStatus.empty() && (in.type == "axis" || in.type == "point" || in.type == "plane" || in.type == "image") &&
              in.p.dump().find("\"face:") != std::string::npos)
       need3d = true;
     else if (in.preStatus.empty() && (in.type == "axis" || in.type == "point" || in.type == "plane" || in.type == "ucs" || in.type == "light") &&
@@ -2488,8 +2528,10 @@ void Document::publishSceneLocked() {
   scene_ = sc;
 }
 
-Status Document::preview(const std::string& type, const json& in, int64_t replaceId, int64_t* token) {
-  json merged;
+// Parameters of an operation being set up, over those of `replaceId` or the defaults, with
+// expressions turned into numbers (mm, radians).
+Status Document::numericParams(const std::string& type, const json& in, int64_t replaceId, json* out) {
+  json& merged = *out;
   if (replaceId) {
     Feature* f = feature(replaceId);
     if (!f) return Status::Err(BS_ERR_NOT_FOUND, "Операция не найдена");
@@ -2528,6 +2570,61 @@ Status Document::preview(const std::string& type, const json& in, int64_t replac
       }
       v = q.v;
     }
+  return Status::Ok();
+}
+
+// Pictures on planes: centre, axes and size of each, for drawing. `extra`: parameters of one
+// being placed (0 = new) or edited, drawn instead of what is stored.
+Status Document::pictures(const json& extra, int64_t extraId, json* out) {
+  *out = json::array();
+  auto place = [&](const json& p, Frame f, int64_t id, const std::string& name) {
+    auto n = [&](const char* k, double d) { return p.contains(k) && p[k].is_number() ? p[k].get<double>() : d; };
+    const double x = n("x", 0), y = n("y", 0), a = n("angle", 0), w = n("width", 100), c = std::cos(a), s = std::sin(a);
+    if (!(w > 0) || !std::isfinite(x + y + a + w)) return;
+    double ux[3], uy[3];
+    for (int k = 0; k < 3; ++k) {
+      f.o[k] += x * f.x[k] + y * f.y[k];
+      ux[k] = c * f.x[k] + s * f.y[k], uy[k] = c * f.y[k] - s * f.x[k];
+      if (p.value("flip", false)) ux[k] = -ux[k];  // mirrored: reads right from behind
+    }
+    out->push_back({{"id", id}, {"name", name}, {"source", p.value("source", "")}, {"plane", p.value("plane", "")},
+                    {"o", {f.o[0], f.o[1], f.o[2]}}, {"x", {ux[0], ux[1], ux[2]}}, {"y", {uy[0], uy[1], uy[2]}},
+                    {"width", w}, {"height", w / std::max(1e-6, n("aspect", 1))}, {"opacity", n("opacity", 0.6)}});
+  };
+  bool drawn = false;
+  std::string err;
+  for (int32_t i = 0; i < (int32_t)features_.size(); ++i) {
+    Feature& f = *features_[i];
+    if (f.type != "image") continue;
+    const bool edited = extraId == f.id && extra.is_object();
+    drawn |= edited;
+    if (!edited && (f.suppressed || !f.visible || (rollback_ >= 0 && i > rollback_))) continue;
+    json p;
+    if (Status s = numericParams("image", edited ? extra : json(), f.id, &p); !s.ok()) {
+      if (edited) return s;
+      continue;
+    }
+    Frame fr = f.frame;
+    if (!f.frameOk || (edited && p.value("plane", "") != f.params.value("plane", "")))
+      if (!resolvePlane(p.value("plane", "origin/xy"), i, &fr, &err)) {
+        if (edited) return Status::Err(BS_ERR_NOT_FOUND, err);
+        continue;
+      }
+    place(p, fr, f.id, f.name);
+  }
+  if (extra.is_object() && !drawn && !extraId) {
+    json p;
+    if (Status s = numericParams("image", extra, 0, &p); !s.ok()) return s;
+    Frame fr;
+    if (!resolvePlane(p.value("plane", "origin/xy"), (int32_t)features_.size(), &fr, &err)) return Status::Err(BS_ERR_NOT_FOUND, err);
+    place(p, fr, 0, "");
+  }
+  return Status::Ok();
+}
+
+Status Document::preview(const std::string& type, const json& in, int64_t replaceId, int64_t* token) {
+  json merged;
+  if (Status s = numericParams(type, in, replaceId, &merged); !s.ok()) return s;
   int32_t idx = replaceId ? indexOf(replaceId) : (rollback_ < 0 ? (int32_t)features_.size() : rollback_ + 1);
   auto req = std::make_unique<PreviewReq>();
   req->in.id = replaceId;
@@ -2589,7 +2686,7 @@ void Document::runPreview() {
   };
   std::vector<std::shared_ptr<const BodyMesh>> meshes;
   int32_t status = BS_OK;
-  bool solid = req->in.type != "sketch" && req->in.type != "plane";
+  bool solid = req->in.type != "sketch" && req->in.type != "plane" && req->in.type != "image";
   bool isLight = req->in.type == "light";
   std::shared_ptr<const light::Light> lamp;
   geom::Kernel* K = solid ? occt::kernel() : nullptr;

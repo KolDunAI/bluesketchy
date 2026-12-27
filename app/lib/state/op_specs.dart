@@ -32,6 +32,12 @@ enum FieldKind {
 
   /// Цвет света, #RRGGBB.
   color,
+
+  /// Доля от 0 до 1 (ползунок).
+  share,
+
+  /// Хранится, но не показывается.
+  hidden,
 }
 
 class OpField {
@@ -198,6 +204,17 @@ class OpSpec {
       OpField('turns', 'Витки', FieldKind.number, def: '5'),
       OpField('section', 'Диаметр сечения', FieldKind.length, def: '2 mm'),
       OpField('operation', 'Результат', FieldKind.choice, def: 'new', choices: _ops),
+    ]),
+    OpSpec(FeatureType.image, 'Фото на плоскости', [
+      OpField('source', '', FieldKind.hidden),
+      OpField('aspect', '', FieldKind.hidden, def: 1.0),
+      OpField('plane', 'Плоскость', FieldKind.plane, def: 'origin/xy', hint: 'плоская грань или плоскость'),
+      OpField('width', 'Ширина', FieldKind.length, def: '100 mm'),
+      OpField('x', 'Сдвиг по X', FieldKind.length, def: '0 mm'),
+      OpField('y', 'Сдвиг по Y', FieldKind.length, def: '0 mm'),
+      OpField('angle', 'Поворот', FieldKind.angle, def: '0 deg'),
+      OpField('opacity', 'Плотность', FieldKind.share, def: 0.6),
+      OpField('flip', 'Зеркально', FieldKind.toggle, def: false),
     ]),
     OpSpec(FeatureType.pipe, 'Труба', [
       OpField('path', 'Путь', FieldKind.path, required: true, hint: 'рёбра или линии чертежей одной цепочкой'),

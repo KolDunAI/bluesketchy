@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -817,6 +818,7 @@ class SketchCanvasState extends State<SketchCanvas> {
           ...c.profiles.where((p) => p.id == c.measureRegion),
       ],
       refs: c.visibleRefs,
+      images: c.sheetImages,
     );
     _renderer = renderer;
     final cursor = _kbCursor;
@@ -999,6 +1001,7 @@ class _StaticPainter extends CustomPainter {
       o.sel != sel ||
       !identical(o.r.snapshot, r.snapshot) ||
       !identical(o.r.refs, r.refs) ||
+      !listEquals(o.r.images, r.images) ||
       o.r.selection.length != r.selection.length ||
       o.r.conflicting != r.conflicting ||
       o.r.layers.glyphs != r.layers.glyphs ||

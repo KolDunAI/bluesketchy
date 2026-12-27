@@ -179,7 +179,11 @@ class BlueprintRenderer {
     this.conflicting = const [],
     this.highlightProfiles = const [],
     this.refs = SketchRefs.empty,
+    this.images = const [],
   });
+
+  /// Фото в плоскости чертежа: образец под линиями.
+  final List<SheetImage> images;
 
   /// Рёбра модели (пунктир) и сечение на плоскости чертежа.
   final SketchRefs refs;
@@ -215,12 +219,21 @@ class BlueprintRenderer {
         );
       }
     }
+    if (!style.export) _paintImages(canvas);
     if (layers.grid) paintGrid(canvas, size, view, style);
     if (!refs.isEmpty && !style.export) _paintRefs(canvas);
     _paintProfiles(canvas);
     _paintEntities(canvas);
     if (layers.dimensions) _paintDimensions(canvas);
     if (layers.glyphs != GlyphMode.none) _paintGlyphs(canvas);
+  }
+
+  void _paintImages(Canvas canvas) {
+    for (final im in images) {
+      final o = view.toScreen(im.center), k = view.scale;
+      paintPlacedImage(canvas, im.image, o, Offset(im.x.x, -im.x.y) * (k * im.width),
+          Offset(im.y.x, -im.y.y) * (k * im.height), im.opacity);
+    }
   }
 
   /// Сетка: сплошные линии 10 мм, при приближении — пунктир 1 мм
@@ -427,6 +440,8 @@ class BlueprintRenderer {
     final sel = <double>[];
     for (final e in snapshot.entities) {
       if (e.type != SkEntityType.point || e.merged || (e.external && e.id < 0)) continue;
+      // у картинки их тысячи, и двигать по одной нечего
+      if (e.picture && !selection.contains(e.id)) continue;
       final o = view.toScreen(e.p0);
       if (!_visible.contains(o)) continue;
       (selection.contains(e.id) ? sel : pts)
@@ -1098,4 +1113,37 @@ class BlueprintRenderer {
       tp.paint(canvas, r.topLeft + const Offset(3, 1));
     }
   }
+}
+
+/// Фото под чертежом: центр, оси и размер в мм чертежа.
+typedef SheetImage = ({
+  ui.Image image,
+  Vec2 center,
+  Vec2 x,
+  Vec2 y,
+  double width,
+  double height,
+  double opacity,
+});
+
+/// Фото параллелограммом: [right] и [up] — его ширина и высота на экране.
+void paintPlacedImage(Canvas canvas, ui.Image im, Offset center, Offset right, Offset up, double opacity) {
+  if ((right.dx * up.dy - right.dy * up.dx).abs() < 1) return; // с ребра
+  canvas
+    ..save()
+    ..transform(Float64List.fromList([
+      right.dx, right.dy, 0, 0, //
+      -up.dx, -up.dy, 0, 0,
+      0, 0, 1, 0,
+      center.dx, center.dy, 0, 1,
+    ]))
+    ..drawImageRect(
+      im,
+      Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
+      const Rect.fromLTWH(-0.5, -0.5, 1, 1),
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..color = Color.fromRGBO(255, 255, 255, opacity),
+    )
+    ..restore();
 }

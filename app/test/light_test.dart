@@ -35,6 +35,8 @@ class _Host implements ModelToolHost {
   void afterEdit() {}
   @override
   Future<String> outputDir() async => Directory.systemTemp.path;
+  @override
+  Future<Uint8List> readPicture(String path) => File(path).readAsBytes();
 }
 
 void main() {
