@@ -22,7 +22,7 @@ const kTracePixels = 1600;
 const _kStoreBytes = 3 << 20;
 const _kStorePixels = 2400;
 
-const _raster = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'heic', 'heif', 'avif', 'tif', 'tiff', 'tga', 'psd', 'ico'];
+const kRasterExtensions = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'heic', 'heif', 'avif', 'tif', 'tiff', 'tga', 'psd', 'ico'];
 
 class PictureFile {
   PictureFile(this.name, this.bytes) : svg = isSvg(bytes);
@@ -61,7 +61,7 @@ class PictureFile {
   static Future<PictureFile?> choose() async {
     final f = await openFile(
       acceptedTypeGroups: const [
-        XTypeGroup(label: 'Картинки', extensions: ['svg', ..._raster], mimeTypes: ['image/*']),
+        XTypeGroup(label: 'Картинки', extensions: ['svg', ...kRasterExtensions], mimeTypes: ['image/*']),
       ],
     );
     return f == null ? null : read(f.name, await f.readAsBytes());
@@ -84,6 +84,23 @@ class PictureFile {
     }
     im.dispose();
     return PictureFile(baseName(name), b);
+  }
+
+  /// Картинка для агента: JPEG на белом до 1568 точек. Фото в PNG весит
+  /// мегабайты, и такие запросы сервисы отклоняют.
+  static Future<Uint8List> forChat(Uint8List bytes) async {
+    final im = await decode(bytes, 1568);
+    try {
+      return await compute(_encodeChat, (await _rgba(im), im.width, im.height));
+    } finally {
+      im.dispose();
+    }
+  }
+
+  static Uint8List _encodeChat((Uint8List, int, int) a) {
+    final src = img.Image.fromBytes(width: a.$2, height: a.$3, bytes: a.$1.buffer, numChannels: 4);
+    final out = img.Image(width: a.$2, height: a.$3)..clear(img.ColorRgb8(255, 255, 255));
+    return img.encodeJpg(img.compositeImage(out, src), quality: 88);
   }
 
   /// PNG, JPEG, WebP, GIF, BMP: читаются на любом устройстве.

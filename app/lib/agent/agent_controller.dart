@@ -8,7 +8,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:openai_agent_chat/openai_agent_chat.dart'
-    show AgentChatController, ChatConnection, ChatMessage, ChatRole, HttpFactory;
+    show AgentChatController, ChatConnection, ChatMessage, ChatRole, HttpFactory, imageMime;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/core_api.dart';
@@ -1104,7 +1104,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
       final stop = await c.prompt(id, [
         if (text.trim().isNotEmpty) {'type': 'text', 'text': text},
         if (c.promptImages)
-          for (final i in images) {'type': 'image', 'mimeType': 'image/png', 'data': base64Encode(i)},
+          for (final i in images) {'type': 'image', 'mimeType': imageMime(i), 'data': base64Encode(i)},
         for (final (uri, s) in [
           if (past != null) (kTranscriptUri, '$kTranscriptMark\n$past'),
           if (ctx.isNotEmpty) (kContextUri, ctx),

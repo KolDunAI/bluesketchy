@@ -3,17 +3,16 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
-import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:openai_agent_chat/openai_agent_chat.dart' show AgentChatView, ChatAttachment;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../model/model_view.dart' show Camera;
+import '../picture/picture_file.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import '../widgets/glass_dialog.dart';
@@ -131,18 +130,11 @@ class _AgentPanelState extends State<AgentPanel> {
   static Future<Uint8List?> _fromFile() async {
     final f = await openFile(
       acceptedTypeGroups: const [
-        XTypeGroup(label: 'Картинки', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'], mimeTypes: ['image/*']),
+        XTypeGroup(label: 'Картинки', extensions: kRasterExtensions, mimeTypes: ['image/*']),
       ],
     );
     if (f == null) return null;
-    // к размеру, который принимают агенты, и в один формат
-    var im = img.decodeImage(await f.readAsBytes());
-    if (im == null) throw const FormatException('файл не читается как картинка');
-    im = img.bakeOrientation(im);
-    if (math.max(im.width, im.height) > 1568) {
-      im = im.width > im.height ? img.copyResize(im, width: 1568) : img.copyResize(im, height: 1568);
-    }
-    return img.encodePng(im);
+    return PictureFile.forChat(await f.readAsBytes());
   }
 
   static const _suggestions = [
