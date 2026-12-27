@@ -223,6 +223,7 @@ class EditorCommands {
     this.onModelText,
     this.onProjectFile,
     this.onCycleDisplay,
+    this.onShowLight,
     this.display = ModelDisplay.shaded,
   });
 
@@ -242,6 +243,9 @@ class EditorCommands {
 
   /// Сменить отображение модели по кругу (Shift+V).
   final VoidCallback? onCycleDisplay;
+
+  /// Показать модель освещённой её источниками.
+  final VoidCallback? onShowLight;
   final ModelDisplay display;
   final VoidCallback onBack;
 
@@ -1150,6 +1154,42 @@ class EditorCommands {
   Command get pipe =>
       spec(FeatureType.pipe, 'pipe', 'Труба', TablerIcons.route);
 
+  /// Источник света: вид и типовая деталь (0.31).
+  Command light(
+    String id,
+    String label,
+    IconData icon, {
+    required String kind,
+    String? preset,
+  }) => spec(
+    FeatureType.light,
+    'light.$id',
+    label,
+    icon,
+    preset: {
+      'kind': kind,
+      ...lightKind(kind),
+      if (preset != null) ...lightPreset(preset),
+    },
+  );
+  Command get lightLed =>
+      light('led', 'Светодиод', TablerIcons.bulb, kind: 'led');
+  Command get lightCandle =>
+      light('candle', 'Свеча', TablerIcons.candle, kind: 'candle');
+  Command get lightBody => light(
+    'object',
+    'Светящееся тело',
+    TablerIcons.cube_spark,
+    kind: 'object',
+  );
+  Command get lightView => Command(
+    id: 'light.view',
+    label: 'Показать свет и тени',
+    icon: Icons.light_mode_outlined,
+    active: display == ModelDisplay.light,
+    run: onShowLight,
+  );
+
   Command datumMode(DatumMode m) => Command(
     id: 'datum.${m.type.name}.${m.mode}${m.mode == 'angle' && m.slots.length == 1 ? '.edge' : ''}',
     label: m.label,
@@ -1586,6 +1626,37 @@ class EditorCommands {
             e(datumPoint),
             for (final c in datumModes(FeatureType.point)) e(c),
           ], title: 'Точки'),
+        ],
+      ),
+      CommandGroup.ribbon(
+        'Свет',
+        Icons.light_mode_outlined,
+        tab: 'Тело',
+        featured: [lightLed, lightCandle, lightBody, lightView],
+        sections: [
+          MenuSection([
+            e(lightLed),
+            for (final (id, label) in const [
+              ('led3', 'Светодиод 3 мм'),
+              ('led5', 'Светодиод 5 мм'),
+              ('smd2835', 'Светодиод SMD 2835'),
+              ('smd5050', 'Светодиод SMD 5050'),
+              ('led1w', 'Мощный светодиод 1 Вт'),
+              ('led3w', 'Мощный светодиод 3 Вт'),
+            ])
+              e(light(id, label, TablerIcons.bulb, kind: 'led', preset: id)),
+          ], title: 'Светодиоды'),
+          MenuSection([
+            for (final (id, label) in const [
+              ('tealight', 'Чайная свеча'),
+              ('pillar', 'Свеча-столбик'),
+            ])
+              e(
+                light(id, label, TablerIcons.candle, kind: 'candle', preset: id),
+              ),
+          ], title: 'Светодиодные свечи'),
+          MenuSection([e(lightBody)], title: 'Из модели'),
+          MenuSection([e(lightView)]),
         ],
       ),
       CommandGroup.ribbon(

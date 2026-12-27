@@ -536,6 +536,7 @@ class FeatureOp {
       ? spec!.fields.every(
           (f) =>
               !f.active(values) ||
+              !(f.required && !f.isList && values[f.key] == null) &&
               (f.required &&
                           f.isList &&
                           (values[f.key] as List? ?? const []).isEmpty
@@ -2677,6 +2678,7 @@ class EditorController extends ChangeNotifier {
     FeatureType.axis,
     FeatureType.point,
     FeatureType.ucs,
+    FeatureType.light,
   }.contains(f.type);
 
   void stopPainting() {
@@ -4988,7 +4990,7 @@ class EditorController extends ChangeNotifier {
     ];
     final names = {for (final f in timeline.features) f.id: f.name};
     for (final d in scene?.datums ?? const <Datum>[]) {
-      if (d.type == 1)
+      if (d.type == 1 && d.featureId != 0)
         out.add((d.ref, names[d.featureId] ?? 'Плоскость ${d.featureId}'));
     }
     return out;
@@ -5090,8 +5092,21 @@ class EditorController extends ChangeNotifier {
               if (x.profile != null) x.profile!,
           ];
         case FieldKind.plane:
+          // выбранная грань — место операции; экран для тени (второе поле
+          // источника света) остаётся своим
           final face = pickedPlanarFace;
-          if (face != null) v[f.key] = face.ref;
+          if (face != null &&
+              identical(
+                f,
+                spec.fields.firstWhere((x) => x.kind == FieldKind.plane),
+              )) {
+            v[f.key] = face.ref;
+          }
+        case FieldKind.body:
+          final p = modelPicks
+              .where((p) => p.kind != PickKind.edge)
+              .firstOrNull;
+          if (p != null) v[f.key] ??= bodyRef(p);
         case FieldKind.sketch:
           final sks = timeline.features
               .where((x) => x.type == FeatureType.sketch)
@@ -5110,6 +5125,13 @@ class EditorController extends ChangeNotifier {
   /// Значение поля операции по таблице.
   void setSpecValue(String key, Object? value) => updateOperation((o) {
     o.values[key] = value;
+    if (o.type == FeatureType.light) {
+      if (key == 'kind') {
+        o.pickField = null;
+        o.values.addAll(lightKind('$value'));
+      }
+      if (key == 'preset') o.values.addAll(lightPreset('$value'));
+    }
     o.featureProblem = null;
   });
 
@@ -5146,6 +5168,13 @@ class EditorController extends ChangeNotifier {
       case FieldKind.faces:
         if (p.kind == PickKind.face) ref = p.ref;
       case FieldKind.bodies:
+        if (p.kind != PickKind.edge &&
+            s != null &&
+            p.bodyIndex >= 0 &&
+            p.bodyIndex < s.bodies.length) {
+          ref = s.bodyRef(p.bodyIndex);
+        }
+      case FieldKind.body:
         if (p.kind != PickKind.edge &&
             s != null &&
             p.bodyIndex >= 0 &&
@@ -5424,6 +5453,7 @@ class EditorController extends ChangeNotifier {
           const [
             FieldKind.faces,
             FieldKind.bodies,
+            FieldKind.body,
             FieldKind.plane,
             FieldKind.profiles,
           ].contains(operation!.activePick?.kind)) ||
@@ -5451,7 +5481,11 @@ class EditorController extends ChangeNotifier {
     if (op.spec != null) {
       return [
         for (final f in op.spec!.fields)
-          if (f.isPick && f.active(op.values))
+          // подсветка грани мешала бы смотреть на тень: у источника света
+          // видно только то поле, которое выбирают
+          if (f.isPick &&
+              f.active(op.values) &&
+              (op.type != FeatureType.light || f.key == op.pickField))
             for (final r
                 in f.isList
                     ? (op.values[f.key] as List? ?? const []).cast<String>()
@@ -6512,9 +6546,50 @@ class EditorController extends ChangeNotifier {
         } on CoreException {
           return const [];
         }
+      case FeatureType.light:
+        final l = operationLight, f = l?.place;
+        if (l == null || f == null) return const [];
+        return [
+          for (final (key, label, dir, col) in [
+            ('x', 'X', f.x, HandleColors.x),
+            ('y', 'Y', f.y, HandleColors.y),
+            ('height', 'Высота', f.normal, HandleColors.z),
+          ])
+            if (_evalNum('${op.values[key]}', ValueDim.length) case final v?)
+              OpHandle(
+                id: 'light.$key',
+                kind: HandleKind.linear,
+                origin: OpHandle.sub(l.position, OpHandle.scale(dir, v)),
+                dir: dir,
+                value: v,
+                color: col,
+                label: label,
+              ),
+        ];
       default:
         return const [];
     }
+  }
+
+  /// Есть включённый источник света (и в предпросмотре).
+  bool get hasLight => scene?.lights.any((l) => l.on) ?? false;
+
+  /// Источник света, который ставит или правит текущая операция (0 — новый).
+  SceneLight? get operationLight {
+    final op = operation;
+    if (op?.type != FeatureType.light) return null;
+    return scene?.lights.where((l) => l.id == op!.editingFeature).firstOrNull;
+  }
+
+  /// Источник, выделенный в 3D: правится или выбран в истории.
+  int? get selectedLight => operation == null
+      ? scene?.lights.where((l) => l.id == selectedFeature).firstOrNull?.id
+      : operationLight?.id;
+
+  /// Двойное касание по источнику в 3D — его окно.
+  void openLight(int id) {
+    final f = timeline.features.where((x) => x.id == id).firstOrNull;
+    if (f != null) editFeature(f);
   }
 
   DateTime _handlePreviewAt = DateTime(0);
@@ -6533,6 +6608,8 @@ class EditorController extends ChangeNotifier {
         o.rotAngle = _fmtAng(v);
       } else if (h.id.startsWith('move.')) {
         o.translate[int.parse(h.id.substring(5))] = _fmtLen(v);
+      } else if (h.id.startsWith('light.')) {
+        o.values[h.id.substring(6)] = _fmtLen(v);
       }
     }
 
@@ -6808,6 +6885,7 @@ class EditorController extends ChangeNotifier {
       FeatureType.patternPath,
       FeatureType.axis,
       FeatureType.point,
+      FeatureType.light,
     ].contains(f.type)) {
       if (session != null) acceptSketch(autoExtrude: false);
       editOperation(f.id, f.type);

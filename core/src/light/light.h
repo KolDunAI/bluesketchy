@@ -40,6 +40,10 @@ struct Light {
   // It blocks light but is not part of the model. holderGap: from the centre.
   double holderDiameter = 0, holderHeight = 0, holderGap = 0;
 
+  // The plane it was placed on, its origin moved to the point x, y and height
+  // are counted from. Not for Shape::Body.
+  Frame place;
+
   // Where the shadow falls. The light shines on the side it stands on.
   Frame screen;
   double screenSize = 0;  // side of the square shown, mm; 0 = automatic

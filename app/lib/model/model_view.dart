@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/core_api.dart';
 import 'gpu_view.dart';
+import 'light_view.dart';
 import 'op_handles.dart';
 import '../state/editor_controller.dart' show Sketch3d, SketchPick;
 import 'pick.dart';
@@ -31,7 +32,13 @@ enum ModelDisplay {
   drawing('Чертёж', Icons.architecture),
 
   /// Только заливка: рёбра и очерк не рисуются.
-  noEdges('Без рёбер', Icons.format_color_fill);
+  noEdges('Без рёбер', Icons.format_color_fill),
+
+  /// Модель освещают её источники света, с тенями.
+  light('Свет и тени', Icons.light_mode_outlined);
+
+  /// Режимы, где рисуются рёбра.
+  bool get hasEdges => this != noEdges && this != light;
 
   const ModelDisplay(this.label, this.icon);
   final String label;
@@ -368,7 +375,16 @@ class ModelView extends StatefulWidget {
     this.onOpenSketch,
     this.handles = const [],
     this.onHandle,
+    this.selectedLight,
+    this.onPickLight,
+    this.onOpenLight,
   });
+
+  /// Выбранный источник света (id операции); касание по источнику и
+  /// двойное касание.
+  final int? selectedLight;
+  final ValueChanged<int>? onPickLight;
+  final ValueChanged<int>? onOpenLight;
 
   /// Стрелки операции: тянут — меняется параметр (с привязкой к вершинам
   /// и рёбрам модели). [onHandle] с done = true — отпустили.
@@ -556,6 +572,11 @@ class ModelViewState extends State<ModelView> {
   @visibleForTesting
   static bool debugDisableFaceRaster = false;
 
+  /// Освещённый вид (режим «Свет и тени»).
+  late final _lit = LitPicture(() {
+    if (mounted) setState(() {});
+  });
+
   void _requestFaces(FaceKey k) {
     if (_faces?.key == k || _wantFaces == k) return;
     _wantFaces = k;
@@ -593,6 +614,7 @@ class ModelViewState extends State<ModelView> {
   @override
   void dispose() {
     _hold?.cancel();
+    _lit.clear();
     _faces?.image.dispose();
     _faces = null;
     super.dispose();
@@ -655,6 +677,20 @@ class ModelViewState extends State<ModelView> {
         (at - _lastTapAt!).distance < 24;
     _lastTap = dbl ? null : now;
     _lastTapAt = at;
+    final onLight = dbl ? widget.onOpenLight : widget.onPickLight;
+    if (onLight != null) {
+      final id = hitLight(
+        widget.scene?.lights ?? const [],
+        _cam,
+        _size.center(Offset.zero),
+        at,
+        HardwareKeyboard.instance.isShiftPressed ? 8 : 14,
+      );
+      if (id != null) {
+        onLight(id);
+        return;
+      }
+    }
     if (dbl) {
       // двойное касание по линии чертежа — открыть чертёж
       final open = widget.onOpenSketch;
@@ -874,6 +910,11 @@ class ModelViewState extends State<ModelView> {
     for (final w in s.sketches) {
       for (var i = 0; i + 2 < w.positions.length; i += 3) {
         add(w.positions[i], w.positions[i + 1], w.positions[i + 2]);
+      }
+    }
+    if (widget.display == ModelDisplay.light) {
+      for (final l in s.lights) {
+        add(l.position[0], l.position[1], l.position[2]);
       }
     }
     if (mn[0] == double.infinity) {
@@ -1169,6 +1210,7 @@ class ModelViewState extends State<ModelView> {
                             : const <ModelPick>[];
                         FaceImage? faces;
                         var drawCam = cam;
+                        var lit = false;
                         if (scene != null &&
                             !debugDisableFaceRaster &&
                             !_size.isEmpty) {
@@ -1188,7 +1230,7 @@ class ModelViewState extends State<ModelView> {
                           final gpuEdges =
                               gpu &&
                               _moving &&
-                              widget.display != ModelDisplay.noEdges &&
+                              widget.display.hasEdges &&
                               (widget.lightMode || _heavy(widget.scene));
                           final k = FaceKey(
                             scene,
@@ -1208,8 +1250,7 @@ class ModelViewState extends State<ModelView> {
                                         widget.showHiddenEdges ||
                                             (widget.display !=
                                                     ModelDisplay.shaded &&
-                                                widget.display !=
-                                                    ModelDisplay.noEdges)
+                                                widget.display.hasEdges)
                                         ? Colors.white.withValues(alpha: 0.5)
                                         : null,
                                   )
@@ -1222,10 +1263,41 @@ class ModelViewState extends State<ModelView> {
                                   ).background
                                 : null,
                           );
+                          // без включённых источников освещать нечем — вид
+                          // остаётся обычным
+                          lit =
+                              widget.display == ModelDisplay.light &&
+                              scene.lights.any((l) => l.on);
+                          final litKey = !lit
+                              ? null
+                              : FaceKey(
+                                  scene,
+                                  cam,
+                                  _size,
+                                  math.min(dpr, 2.0),
+                                  picks,
+                                );
                           WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _requestFaces(k);
+                            if (!mounted) return;
+                            if (litKey == null) {
+                              _lit.clear();
+                            } else {
+                              _lit.request(litKey);
+                            }
+                            // пока освещённой картинки нет — обычная
+                            if (litKey == null ||
+                                _lit.image?.key.size != _size) {
+                              _requestFaces(k);
+                            }
                           });
+                          final li = lit ? _lit.image : null;
                           final f = _faces;
+                          if (li != null && li.key.size == _size) {
+                            // после правки модели прежняя картинка остаётся,
+                            // пока не готова новая: вид не мигает
+                            faces = li;
+                            drawCam = li.key.camera;
+                          } else
                           if (f != null &&
                               identical(f.key.scene, scene) &&
                               f.key.size == _size &&
@@ -1243,10 +1315,14 @@ class ModelViewState extends State<ModelView> {
                             focusPlane: widget.focusPlane,
                             showHiddenEdges:
                                 widget.showHiddenEdges ||
-                                (widget.display != ModelDisplay.shaded &&
-                                    widget.display != ModelDisplay.noEdges),
+                                (widget.display !=
+                                                    ModelDisplay.shaded &&
+                                                widget.display.hasEdges),
                             drawing: widget.display == ModelDisplay.drawing,
-                            edges: widget.display != ModelDisplay.noEdges,
+                            edges: widget.display.hasEdges,
+                            lit: lit && identical(faces, _lit.image),
+                            lights: scene?.lights ?? const [],
+                            selectedLight: widget.selectedLight,
                             scene: widget.scene,
                             camera: drawCam,
                             dark: p.isDark,
@@ -1329,7 +1405,15 @@ class ScenePainter extends CustomPainter {
     this.showHiddenEdges = false,
     this.drawing = false,
     this.edges = true,
+    this.lit = false,
+    this.lights = const [],
+    this.selectedLight,
   });
+
+  /// Источники света; [lit] — картинка граней уже освещена ими.
+  final List<SceneLight> lights;
+  final int? selectedLight;
+  final bool lit;
 
   /// Рёбра тел и очерк (режим «Без рёбер» — нет).
   final bool edges;
@@ -1532,6 +1616,14 @@ class ScenePainter extends CustomPainter {
     _paintSketchPicks(canvas, center, zb);
     _paintSketchPoints(canvas, center, zb);
     _paintPickLines(canvas, center, size);
+    paintLights(
+      canvas,
+      camera,
+      center,
+      lights,
+      selected: selectedLight,
+      lit: lit,
+    );
   }
 
   /// Подсветка чертежа: синий лист по его плоскости с сеткой через 10 мм
@@ -2192,6 +2284,8 @@ class ScenePainter extends CustomPainter {
       o.highlightSketch != highlightSketch ||
       o.coarse != coarse ||
       o.edges != edges ||
+      o.lit != lit ||
+      o.selectedLight != selectedLight ||
       !listEquals(o.picks, picks) ||
       o.sketch3d != sketch3d ||
       o.sketchPoints != sketchPoints ||
@@ -2327,6 +2421,7 @@ class ViewCubeButtons extends StatelessWidget {
                 ModelDisplay.hiddenLines => 'Скрытые рёбра',
                 ModelDisplay.drawing => 'Чертёж',
                 ModelDisplay.noEdges => 'Без рёбер',
+                ModelDisplay.light => 'Свет',
               },
               tooltip: 'Отображение: ${display.label} (Shift+V — сменить)',
               active: display != ModelDisplay.shaded,

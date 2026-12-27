@@ -195,7 +195,7 @@ void main() {
       expect((await post(list, token: srv.token, origin: 'http://evil')).$1, 403);
       final (code, text) = await post(list, token: srv.token);
       expect(code, 200);
-      expect(((jsonDecode(text) as Map)['result'] as Map)['tools'], hasLength(18));
+      expect(((jsonDecode(text) as Map)['result'] as Map)['tools'], hasLength(19));
       expect((await post({'jsonrpc': '2.0', 'method': 'notifications/initialized'}, token: srv.token)).$1, 202);
       cl.close(force: true);
       await srv.close();

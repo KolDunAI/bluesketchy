@@ -242,7 +242,9 @@ enum FeatureType {
   loft,
   hole,
   coil,
-  pipe;
+  pipe,
+  // 0.31
+  light;
 
   const FeatureType([this._wire]);
   final String? _wire;
@@ -1154,12 +1156,177 @@ class FaceInfo {
   }
 }
 
+/// Плоскость в пространстве: начало и единичные оси.
+class LightPlane {
+  const LightPlane(this.origin, this.x, this.y);
+  final List<double> origin, x, y;
+
+  List<double> get normal => [
+        x[1] * y[2] - x[2] * y[1],
+        x[2] * y[0] - x[0] * y[2],
+        x[0] * y[1] - x[1] * y[0],
+      ];
+
+  static LightPlane? fromJson(Object? j) => j is Map
+      ? LightPlane(_doubles(j['origin']), _doubles(j['x']), _doubles(j['y']))
+      : null;
+}
+
+List<double> _doubles(Object? l) => [for (final x in l as List) (x as num).toDouble()];
+
+/// Источник света сцены (bs_scene_lights_json, 0.31). Это не тело: его нет
+/// среди [Scene.bodies], в экспорте и в булевых операциях.
+class SceneLight {
+  const SceneLight({
+    required this.id,
+    required this.kind,
+    required this.on,
+    required this.position,
+    required this.direction,
+    required this.x,
+    required this.y,
+    required this.shape,
+    required this.screen,
+    this.preset = '',
+    this.diameter = 0,
+    this.width = 0,
+    this.length = 0,
+    this.radius = 0,
+    this.beam = 0,
+    this.lumens = 0,
+    this.rgb = 0xFFD9A8,
+    this.body = 0,
+    this.holderDiameter = 0,
+    this.holderHeight = 0,
+    this.holderGap = 0,
+    this.screenSize = 0,
+    this.place,
+  });
+  final int id;
+
+  /// led | candle | object.
+  final String kind;
+  final String preset;
+  final bool on;
+
+  /// Середина светящей части, куда она светит и её оси.
+  final List<double> position, direction, x, y;
+
+  /// disc | rect | sphere | cylinder | body.
+  final String shape;
+  final double diameter, width, length;
+
+  /// Радиус сферы вокруг светящей части, мм.
+  final double radius;
+
+  /// Полный угол света, радианы.
+  final double beam;
+  final double lumens;
+  final int rgb;
+
+  /// Светящееся тело (kind = object), иначе 0.
+  final int body;
+
+  /// Подставка свечи: цилиндр позади светящей части.
+  final double holderDiameter, holderHeight, holderGap;
+
+  /// Куда падает тень; размер 0 — выбирает ядро.
+  final LightPlane screen;
+  final double screenSize;
+
+  /// Плоскость, от начала которой отсчитаны x, y и высота (не для тела).
+  final LightPlane? place;
+
+  factory SceneLight.fromJson(Map<String, Object?> j) {
+    double n(Object? v) => (v as num?)?.toDouble() ?? 0;
+    final h = j['holder'] as Map?, s = j['screen'] as Map;
+    return SceneLight(
+      id: (j['id'] as num).toInt(),
+      kind: j['kind'] as String,
+      preset: j['preset'] as String? ?? '',
+      on: j['on'] != false,
+      position: _doubles(j['position']),
+      direction: _doubles(j['direction']),
+      x: _doubles(j['x']),
+      y: _doubles(j['y']),
+      shape: j['shape'] as String,
+      diameter: n(j['diameter']),
+      width: n(j['width']),
+      length: n(j['length']),
+      radius: n(j['radius']),
+      beam: n(j['beam']),
+      lumens: n(j['lumens']),
+      rgb: int.tryParse('${j['color']}'.replaceFirst('#', ''), radix: 16) ?? 0xFFFFFF,
+      body: int.tryParse('${j['body'] ?? ''}'.replaceFirst('body:', '')) ?? 0,
+      holderDiameter: n(h?['diameter']),
+      holderHeight: n(h?['height']),
+      holderGap: n(h?['gap']),
+      screen: LightPlane.fromJson(s)!,
+      screenSize: n(s['size']),
+      place: LightPlane.fromJson(j['place']),
+    );
+  }
+}
+
+/// Вид сцены, освещённый её источниками, с тенями (bs_light_tracer_*).
+/// Считает процессор в своём потоке; сцену держит сам.
+abstract class LightTracer {
+  /// Картинка [w]×[h] точек: RGBA с умноженной прозрачностью, сверху вниз.
+  /// [m] — матрица вида (gpuViewMatrix) для окна [width]×[height], [fast] —
+  /// грубее, пока вид движется. null — расчёт отменил более новый запрос
+  /// или [dispose].
+  Future<Uint8List?> render({
+    required List<double> m,
+    required double width,
+    required double height,
+    required int w,
+    required int h,
+    bool fast = false,
+    List<String> selected = const [],
+  });
+
+  void dispose();
+}
+
+/// Тень модели на плоскости (bs_shadow_compute).
+class ShadowMap {
+  const ShadowMap({
+    required this.plane,
+    required this.rect,
+    required this.w,
+    required this.h,
+    required this.lux,
+    required this.openLux,
+    this.outlines = const [],
+  });
+  final LightPlane plane;
+
+  /// u0, v0, u1, v1 на плоскости, мм; строка 0 карты — у v0.
+  final List<double> rect;
+  final int w, h;
+
+  /// Освещённость с моделью и без неё, люкс.
+  final Float32List lux, openLux;
+
+  /// Контуры тени от середины источника: [{light, tolerance, regions}].
+  final List<Map<String, Object?>> outlines;
+
+  /// Какая доля света закрыта в точке карты: 0 — светло, 1 — полная тень.
+  double shade(int i) => openLux[i] <= 0 ? 0 : (1 - lux[i] / openLux[i]).clamp(0.0, 1.0);
+}
+
 /// Неизменяемая сцена со счётчиком ссылок (bs_scene*).
 abstract class Scene {
   int get version;
   List<BodyMesh> get bodies;
   List<Datum> get datums;
   List<SketchWire> get sketches;
+
+  /// Источники света (0.31), выключенные тоже.
+  List<SceneLight> get lights;
+
+  /// Освещённый вид этой сцены; null — ядро его не умеет.
+  LightTracer? lightTracer();
   String bodyRef(int bodyIndex);
   String faceRef(int bodyIndex, int faceIndex);
   String edgeRef(int bodyIndex, int edgeIndex);
@@ -1368,6 +1535,10 @@ abstract class CoreDocument {
   /// Вид для чертежа (bs_view_project). Считается в фоне; бросает
   /// [CoreException] (no3d, notFound, invalidArg).
   Future<ViewProjection> projectView(ViewRequest request);
+
+  /// Тень последней рассчитанной модели (поля запроса — docs/ffi-api.md,
+  /// раздел 12.2), в фоне.
+  Future<ShadowMap> computeShadow(Map<String, Object?> request);
 
   Future<void> save(String path);
 

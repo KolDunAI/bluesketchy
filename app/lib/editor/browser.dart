@@ -104,6 +104,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
                 ].contains(f.type)) f
     ];
     final hiddenPlanes = [for (final f in tl.features) if (f.hidden && f.type == FeatureType.plane) f];
+    final lights = [for (final f in tl.features) if (f.type == FeatureType.light) f];
     // опорные оси и точки — по таймлайну (видимые и скрытые)
     final datums = [
       for (final f in tl.features)
@@ -193,6 +194,24 @@ class _BrowserPanelState extends State<BrowserPanel> {
               icon: f.type == FeatureType.axis ? Icons.straight : Icons.scatter_plot_outlined,
               title: f.name,
               dim: f.hidden,
+              c: c,
+              featureId: f.id,
+              selected: c.selectedFeature == f.id,
+              onTap: () => c.selectFeature(c.selectedFeature == f.id ? null : f.id),
+              onDoubleTap: () => c.editFeature(f),
+              onMenu: (pos) => showObjectMenu(context, c, pos, featureId: f.id),
+              trailing: _visButton(f.id),
+            ),
+        ],
+        if (lights.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          PanelLabel('Свет · ${lights.length}'),
+          for (final f in lights)
+            _Row(
+              icon: featureIcon(f.type).$1,
+              title: f.name,
+              dim: f.hidden,
+              error: f.status == FeatureStatus.error,
               c: c,
               featureId: f.id,
               selected: c.selectedFeature == f.id,
@@ -494,6 +513,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
   FeatureType.hole => (TablerIcons.circle_dot, 'Отверстие'),
   FeatureType.coil => (TablerIcons.spiral, 'Пружина'),
   FeatureType.pipe => (TablerIcons.route, 'Труба'),
+  FeatureType.light => (Icons.light_mode_outlined, 'Источник света'),
 };
 
 class _Row extends StatelessWidget {
