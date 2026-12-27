@@ -3531,11 +3531,9 @@ class EditorController extends ChangeNotifier {
       final out = <SketchPick>[];
       for (final f in op.spec!.fields) {
         if (!f.isList || !f.active(op.values)) continue;
-        final refs = {...(op.values[f.key] as List? ?? const []).cast<String>()};
+        final refs = (op.values[f.key] as List? ?? const []).cast<String>();
         for (final r
-            in f.kind == FieldKind.profiles
-                ? regionIds(_sketchOfProfiles(refs), refs)
-                : refs) {
+            in f.kind == FieldKind.profiles ? regionIds(0, {...refs}) : refs) {
           final sp = _sketchPickOfRef(r);
           if (sp != null) out.add(sp);
         }
@@ -5045,7 +5043,10 @@ class EditorController extends ChangeNotifier {
   SketchPick? _sketchPickOfRef(String r) {
     if (r.startsWith('sketch:')) {
       final m = RegExp(r'^sketch:(\d+)/(\d+)$').firstMatch(r);
-      if (m != null) return SketchPick.curve(int.parse(m[1]!), int.parse(m[2]!));
+      if (m != null) {
+        return SketchPick.curve(int.parse(m[1]!), int.parse(m[2]!));
+      }
+      // иначе область: sketch:N/region:…
     }
     if (r.startsWith('face:') || r.startsWith('edge:') || r.startsWith('body:'))
       return null;
@@ -5173,14 +5174,12 @@ class EditorController extends ChangeNotifier {
           (r) => _sketchOfProfiles({r}) != _sketchOfProfiles({ref}),
         );
       }
-      if (f.oneSketch) {
-        final refs = {...l};
-        _toggleRegion(refs, _sketchOfProfiles({ref}), ref);
-        o.values[f.key] = refs.toList();
+      if (f.kind == FieldKind.profiles && !ref.startsWith('face:')) {
+        toggleRegion(l, _sketchOfProfiles({ref}), ref);
       } else {
         l.contains(ref) ? l.remove(ref) : l.add(ref);
-        o.values[f.key] = l;
       }
+      o.values[f.key] = l;
       // всё выбрано: следующие касания дополняют этот же список
       if (o.pickFields.every(
         (x) => x.isList
@@ -5204,15 +5203,24 @@ class EditorController extends ChangeNotifier {
     return all.where((s) => s.sketchId == id).firstOrNull ?? all.lastOrNull;
   }
 
-  Set<String> allRegions(Sketch3d s) =>
-      defaultRegions(s.sketchId, regionsOf(s.sketchId));
-
-  /// Взять все области чертежа (у картинки — только её детали, без дыр).
-  void pickAllRegions(OpField f) {
+  /// Все области чертежа поля [f]; у картинки — весь её материал одной
+  /// ссылкой, без дыр и фона.
+  Set<String> allRegions(OpField f) {
     final s = allRegionsSketch(f);
-    if (s == null) return;
+    if (s == null) return const {};
+    try {
+      return defaultRegions(s.sketchId, regionsOf(s.sketchId));
+    } on CoreException {
+      return const {};
+    }
+  }
+
+  /// Взять все области чертежа.
+  void pickAllRegions(OpField f) {
+    final all = allRegions(f);
+    if (all.isEmpty) return;
     updateOperation((o) {
-      o.values[f.key] = allRegions(s).toList();
+      o.values[f.key] = all.toList();
       o.pickField = f.key;
       o.featureProblem = null;
     });
@@ -6891,25 +6899,28 @@ class EditorController extends ChangeNotifier {
     return out.toList()..sort();
   }
 
-  void toggleOperationProfile(String id) =>
-      updateOperation((op) => _toggleRegion(op.profiles, op.sketchId, id));
+  void toggleOperationProfile(String id) => updateOperation((op) {
+    final l = op.profiles.toList();
+    toggleRegion(l, op.sketchId, id);
+    op.profiles
+      ..clear()
+      ..addAll(l);
+  });
 
-  /// Область или вся картинка [id] чертежа [sketchId]: добавить в [refs] или
-  /// убрать.
-  void _toggleRegion(Set<String> refs, int sketchId, String id) {
+  /// Включить или выключить область [id] среди ссылок контура [refs]. Вся
+  /// картинка заменяет свои отдельные области, а без одной области
+  /// берётся по областям.
+  void toggleRegion(List<String> refs, int sketchId, String id) {
     if (id.contains('/picture:')) {
-      // вся картинка вместо её отдельных областей — и наоборот
-      final own = regionIds(sketchId, {id});
       final on = refs.contains(id);
-      refs.removeAll(own);
+      final own = regionIds(sketchId, {id});
+      refs.removeWhere(own.contains);
       on ? refs.remove(id) : refs.add(id);
       return;
     }
-    for (final r in refs.toList()) {
-      if (!r.contains('/picture:')) continue;
+    for (final r in refs.where((r) => r.contains('/picture:')).toList()) {
       final own = regionIds(sketchId, {r});
       if (!own.contains(id)) continue;
-      // без одной области картинка берётся по областям
       refs
         ..remove(r)
         ..addAll(own.where((x) => x != id));
@@ -6919,7 +6930,7 @@ class EditorController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------
-  // Картинки (0.33)
+  // Картинки (0.35)
   // ---------------------------------------------------------------------
 
   /// Исходники картинок проекта и фото для показа.

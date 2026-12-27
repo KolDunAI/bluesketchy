@@ -1,4 +1,4 @@
-// Pictures -> sketch contours (0.33). Included by capi.cpp inside extern "C": uses its helpers.
+// Pictures -> sketch contours (0.35). Included by capi.cpp inside extern "C": uses its helpers.
 
 static int32_t traceImage(bs_image* im, const char* options, json* oj, img::Result* out) {
   if (!im) return fail(BS_ERR_INVALID_ARG, "image == NULL");

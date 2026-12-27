@@ -3061,9 +3061,7 @@ class _PickTargets extends StatelessWidget {
       final act = op.activePick;
       for (final f in op.pickFields) {
         final v = op.values[f.key];
-        final n = v is List
-            ? '${f.oneSketch ? c.regionIds(0, {...v.cast<String>()}).length : v.length}'
-            : (v == null ? '—' : '✓');
+        final n = v is List ? '${v.length}' : (v == null ? '—' : '✓');
         items.add((
           f.key,
           f.label,
@@ -3403,13 +3401,9 @@ class _SpecFields extends StatelessWidget {
           // ссылки: что выбрано и подсказка; плоскость и точка — ещё чипы
           final isAct = act?.key == f.key;
           final val = v[f.key];
-          final refs = val is List
+          final list = val is List
               ? val.cast<String>()
               : <String>[if (val is String) val];
-          // «вся картинка» — одна ссылка на много областей
-          final list = f.oneSketch
-              ? c.regionIds(0, {...refs}).toList()
-              : refs;
           out.add(PanelLabel(f.label));
           if (!f.isList && !f.required && val != null && f.def == null) {
             out.add(
@@ -3430,7 +3424,7 @@ class _SpecFields extends StatelessWidget {
                         ? 'Коснитесь: ${f.hint ?? f.label.toLowerCase()}'
                         : 'Не выбрано — нажмите «${f.label}» выше')
                   : f.isList
-                  ? 'Выбрано: ${list.length}${isAct ? '. Касание добавляет или убирает' : ''}'
+                  ? 'Выбрано: ${c.regionIds(0, list.toSet()).length}${isAct ? '. Касание добавляет или убирает' : ''}'
                   : 'Выбрано: ${c.datumRefLabel(list.first)}',
               style: TextStyle(
                 fontSize: 12,
@@ -3440,11 +3434,8 @@ class _SpecFields extends StatelessWidget {
               ),
             ),
           );
-          final all = f.oneSketch ? c.allRegionsSketch(f) : null;
-          final every = all == null
-              ? const <String>{}
-              : c.regionIds(all.sketchId, c.allRegions(all));
-          if (!list.toSet().containsAll(every)) {
+          final all = f.oneSketch ? c.allRegions(f) : const <String>{};
+          if (!list.toSet().containsAll(all)) {
             out.add(
               Align(
                 alignment: Alignment.centerLeft,
@@ -3452,7 +3443,7 @@ class _SpecFields extends StatelessWidget {
                   key: ValueKey('spec-${f.key}-all'),
                   onPressed: () => c.pickAllRegions(f),
                   icon: const Icon(Icons.select_all, size: 16),
-                  label: Text('Все области (${every.length})'),
+                  label: Text('Все области (${c.regionIds(0, all).length})'),
                 ),
               ),
             );

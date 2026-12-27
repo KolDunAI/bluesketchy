@@ -614,6 +614,10 @@ Status Image::trace(const Options& o, Result* out) const {
       auto s = fitCurve(m, false, tol, 0);
       if (!s.empty()) out->contours.push_back({std::move(s), false, true});
     }
+    // Slivers that rounding folded into one line there and back enclose nothing.
+    std::erase_if(out->contours, [](const Contour& c) {
+      return !c.open && c.segs.size() == 2 && c.segs[0].kind == Seg::Line && c.segs[1].kind == Seg::Line;
+    });
     out->edges = 0;
     for (auto& c : out->contours) out->edges += (int)c.segs.size();
     out->tolerance = tol;

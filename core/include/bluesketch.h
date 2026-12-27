@@ -38,7 +38,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 
 #define BS_API_VERSION_MAJOR 0
-#define BS_API_VERSION_MINOR 34
+#define BS_API_VERSION_MINOR 35
 #define BS_API_VERSION_PATCH 0
 /* major*10000 + minor*100 + patch */
 BS_API int32_t bs_api_version(void);
@@ -315,7 +315,7 @@ typedef enum bs_sk_entity_type_e {
 #define BS_SKE_PASSIVE 256u   /* 0.29: dashed projection: kept for constraints and snaps, not in profiles.
                                  Projections without it (solid) bound regions like ordinary curves */
 
-#define BS_SKE_PICTURE 512u   /* 0.33: contour of an imported picture (bs_sk_picture_set): moves only as a whole */
+#define BS_SKE_PICTURE 512u   /* 0.35: contour of an imported picture (bs_sk_picture_set): moves only as a whole */
 
 BS_API int32_t bs_sk_add_point(bs_sketch* sk, double x, double y, int64_t* out_id);
 /* Creates a line plus its two endpoint POINT entities. */
@@ -954,7 +954,7 @@ BS_API int32_t bs_light_tracer_start(bs_light_tracer* tracer, const bs_gpu_view*
                                      int64_t token);
 
 /* ------------------------------------------------------------------ *
- * Pictures -> sketch contours (0.33). docs/ffi-api.md, section on pictures.
+ * Pictures -> sketch contours (0.35). docs/ffi-api.md, section on pictures.
  * A picture is opened once (pixels or SVG text), traced as often as
  * needed for a preview (any thread) and then put into a sketch.
  * ------------------------------------------------------------------ */

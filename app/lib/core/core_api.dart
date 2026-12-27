@@ -225,7 +225,7 @@ enum FeatureType {
   plane,
   axis,
   point,
-  /// Фото на плоскости, образец для рисования (0.33).
+  /// Фото на плоскости, образец для рисования (0.35).
   image,
   moveBody('move_body'),
   splitBody('split_body'),
@@ -559,7 +559,7 @@ class SkEntityFlags {
   /// 0.29: пунктирная проекция — держит ограничения и привязки, в области
   /// не входит. Без флага проекция сплошная и ограничивает области.
   static const passive = 256;
-  /// 0.33: линия картинки: стоит на месте, двигается только вся картинка.
+  /// 0.35: линия картинки: стоит на месте, двигается только вся картинка.
   static const picture = 512;
 }
 
@@ -787,7 +787,7 @@ class SkProfile {
     this.material = false,
   });
 
-  /// Картинка, контуры которой ограничивают область (0.33), и входит ли
+  /// Картинка, контуры которой ограничивают область (0.35), и входит ли
   /// область в выбранную часть картинки (иначе это дыра или фон).
   final int picture;
   final bool material;
@@ -938,7 +938,7 @@ abstract class SketchSession {
   void redo();
   ({bool canUndo, bool canRedo}) get undoState;
 
-  // Картинки (0.33).
+  // Картинки (0.35).
   List<SketchPicture> pictures();
 
   /// Контуры картинки — в чертёж, одним шагом отмены. [replace] — картинка,
@@ -1579,7 +1579,7 @@ abstract class CoreDocument {
   /// [exportStl]. Тело режется на замкнутые части по цветам.
   int export3mf(String path, {StlQuality quality = StlQuality.normal, List<int> bodyIds = const []});
 
-  /// Видимые фото на плоскостях (0.33). [params] — операция, которую сейчас
+  /// Видимые фото на плоскостях (0.35). [params] — операция, которую сейчас
   /// ставят ([feature] 0) или правят.
   List<PlacedImage> images({Map<String, Object?>? params, int feature = 0});
 
@@ -1621,7 +1621,7 @@ abstract class BlueSketchCore {
   /// Все события ядра (один глобальный колбэк).
   Stream<CoreEvent> get events;
 
-  /// Открыть картинку для обводки (0.33): текст SVG или точки RGBA.
+  /// Открыть картинку для обводки (0.35): текст SVG или точки RGBA.
   CorePicture openSvg(Uint8List text);
   CorePicture openPixels(Uint8List rgba, int width, int height);
 

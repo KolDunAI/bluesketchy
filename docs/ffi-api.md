@@ -1,6 +1,6 @@
 # BlueSketch: C ABI ядра для Flutter (dart:ffi)
 
-Версия API: **0.34.0** (черновик, стабилизируется к этапу 2). Сигнатуры — в [`core/include/bluesketch.h`](../core/include/bluesketch.h), он и есть источник истины; этот документ объясняет смысл, потоки и JSON-схемы. Любое изменение API меняет `BS_API_VERSION_*`, этот файл и раздел «История изменений» внизу.
+Версия API: **0.35.0** (черновик, стабилизируется к этапу 2). Сигнатуры — в [`core/include/bluesketch.h`](../core/include/bluesketch.h), он и есть источник истины; этот документ объясняет смысл, потоки и JSON-схемы. Любое изменение API меняет `BS_API_VERSION_*`, этот файл и раздел «История изменений» внизу.
 
 ## 1. Сборка и загрузка
 
@@ -578,7 +578,7 @@ bs_export_3mf(doc, path, ids, n, &opts, &job)
 
 На видеокарте цвета задаёт `bs_gpu_mesh_set_colors(mesh, tri_rgba)`; выделение рисуется поверх них.
 
-## 11.2. Картинки: SVG и фото (0.33.0)
+## 11.2. Картинки: SVG и фото (0.35.0)
 
 Картинка открывается один раз, обводится сколько угодно раз для предпросмотра (`bs_image_trace_json` можно звать из любого потока) и вставляется в чертёж обычными отрезками и дугами.
 
@@ -718,8 +718,8 @@ bs_view_project(doc, view_json, &out_json)
 
 | Версия | Дата | Что |
 | --- | --- | --- |
+| 0.35.0 | 2026-12-27 | Картинки: `bs_image_*`, `bs_sk_picture_set`, `bs_sk_pictures_json`, `bs_sk_picture_unlink`, `bs_doc_images_json`, операция `image`, ссылка `sketch:<id>/picture:<id>`, поля `picture` и `material` у областей, флаг `BS_SKE_PICTURE` (11.2) |
 | 0.34.0 | 2026-12-27 | Операция `shadow_cut` — вырез тенью (7.3). Сигнатуры не менялись |
-| 0.33.0 | 2026-12-27 | Картинки: `bs_image_*`, `bs_sk_picture_set`, `bs_sk_pictures_json`, `bs_sk_picture_unlink`, `bs_doc_images_json`, операция `image`, ссылка `sketch:<id>/picture:<id>`, поля `picture` и `material` у областей, флаг `BS_SKE_PICTURE` (11.2) |
 | 0.32.0 | 2026-12-27 | Источники света и тени: операция `light`, `bs_scene_lights_json`, `bs_shadow_*`, `bs_light_tracer_*` (12.2) |
 | 0.31.0 | 2026-12-27 | Покраска по высоте от объекта, грани, ребра или точки до другого или на расстояние (`from_ref`, `to_ref`, `from_side`, `to_side`, `distance`); `bs_doc_distance` (11.1) |
 | 0.30.0 | 2026-12-27 | Покраска: `bs_doc_paint_set_json`, `bs_doc_paint_json`, `bs_scene_body_tri_colors`, `bs_gpu_mesh_set_colors`; цветной 3MF `bs_export_3mf` (11.1) |

@@ -1737,7 +1737,7 @@ class EditorCommands {
         'Вставить',
         Icons.input,
         tab: 'Тело',
-        featured: [picture, image, drawing, exportStl],
+        featured: [picture, drawing, exportStl],
         sections: [
           MenuSection([e(picture), e(image)]),
           MenuSection([

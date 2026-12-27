@@ -22,6 +22,7 @@ import 'widget_test.dart' show host;
 
 class _Host implements ModelToolHost {
   _Host(this.core, this.doc);
+  @override
   final FfiCore core;
   @override
   CoreDocument? doc;

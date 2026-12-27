@@ -376,20 +376,20 @@ class ModelView extends StatefulWidget {
     this.onOpenSketch,
     this.handles = const [],
     this.onHandle,
+    this.images = const [],
     this.selectedLight,
     this.onPickLight,
     this.onOpenLight,
-    this.images = const [],
   });
+
+  /// Фото на плоскостях.
+  final List<(PlacedImage, ui.Image)> images;
 
   /// Выбранный источник света (id операции); касание по источнику и
   /// двойное касание.
   final int? selectedLight;
   final ValueChanged<int>? onPickLight;
   final ValueChanged<int>? onOpenLight;
-
-  /// Фото на плоскостях.
-  final List<(PlacedImage, ui.Image)> images;
 
   /// Стрелки операции: тянут — меняется параметр (с привязкой к вершинам
   /// и рёбрам модели). [onHandle] с done = true — отпустили.
@@ -1413,20 +1413,20 @@ class ScenePainter extends CustomPainter {
     this.showHiddenEdges = false,
     this.drawing = false,
     this.edges = true,
+    this.images = const [],
     this.lit = false,
     this.lights = const [],
     this.selectedLight,
-    this.images = const [],
   });
+
+  /// Фото на плоскостях; за телами или перед ними — смотря с какой
+  /// стороны от плоскости тела и зритель.
+  final List<(PlacedImage, ui.Image)> images;
 
   /// Источники света; [lit] — картинка граней уже освещена ими.
   final List<SceneLight> lights;
   final int? selectedLight;
   final bool lit;
-
-  /// Фото на плоскостях; за телами или перед ними — смотря с какой
-  /// стороны от плоскости тела и зритель.
-  final List<(PlacedImage, ui.Image)> images;
 
   /// Рёбра тел и очерк (режим «Без рёбер» — нет).
   final bool edges;

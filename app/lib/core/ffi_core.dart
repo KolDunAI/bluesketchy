@@ -678,7 +678,7 @@ class FfiCore implements BlueSketchCore {
   }
 
   /// major*100 + minor, с которыми собраны эти привязки.
-  static const kApiMajorMinor = 33;
+  static const kApiMajorMinor = 35;
 
   final _Bs _b;
   final _events = StreamController<CoreEvent>.broadcast();
@@ -2125,7 +2125,7 @@ void _closeInIsolate(String libPath, int docAddr) {
 }
 
 // ---------------------------------------------------------------------------
-// Картинки (0.33)
+// Картинки (0.35)
 // ---------------------------------------------------------------------------
 
 typedef _Img = Pointer<Void>;
