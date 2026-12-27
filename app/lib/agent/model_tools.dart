@@ -17,6 +17,9 @@ import 'model_render.dart';
 
 const _notesEntry = 'ui/ai_notes.md';
 
+/// Вместо пути к файлу: картинка, приложенная в чате.
+const kAttachedPicture = 'attached';
+
 /// Где лежит модель и что сделать вокруг правок.
 abstract class ModelToolHost {
   /// Открытая модель или null, если проект закрыт.
@@ -34,6 +37,7 @@ abstract class ModelToolHost {
   BlueSketchCore get core;
 
   /// Файл картинки; вне папки агента — с разрешения пользователя.
+  /// [kAttachedPicture] вместо пути — последняя картинка из разговора.
   Future<Uint8List> readPicture(String path);
 }
 
@@ -700,7 +704,7 @@ class ModelTools {
       f = PictureFile('${a['name'] ?? 'Картинка'}', utf8.encode(text));
       if (!f.svg) _bad('svg: это не текст SVG');
     } else if (a['path'] case final String path) {
-      f = await PictureFile.read(path, await host.readPicture(path));
+      f = await PictureFile.read(path == kAttachedPicture ? 'Картинка' : path, await host.readPicture(path));
     } else {
       _bad('нужен path (файл картинки) или svg (текст)');
     }
@@ -1104,7 +1108,7 @@ class ModelTools {
     ),
     McpTool(
       'insert_picture',
-      'Картинка (path — файл PNG/JPEG/WebP/SVG…, или svg — текст SVG) в чертёж контурами: в sketch_id или в новый чертёж на '
+      'Картинка (path — файл PNG/JPEG/WebP/SVG… или "$kAttachedPicture" — последняя, приложенная человеком в чате; svg — текст SVG) в чертёж контурами: в sketch_id или в новый чертёж на '
           'plane. Ответ: profile — ссылка на всю картинку для extrude, pieces — сколько частей не соединены. '
           'replace — id картинки, вместо которой вставить. as_reference=true — положить фото на plane образцом, без контуров.',
       {

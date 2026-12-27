@@ -1534,6 +1534,12 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
 
   @override
   Future<Uint8List> readPicture(String path) async {
+    if (path == kAttachedPicture) {
+      final own = _chat != null
+          ? _chat!.messages.reversed.expand((m) => m.images.reversed)
+          : items.reversed.whereType<MessageItem>().where((m) => m.role == AgentRole.user).expand((m) => m.parts.reversed).whereType<ImageContent>().map((c) => c.bytes);
+      return own.firstOrNull ?? (throw StateError('В этом разговоре нет приложенной картинки'));
+    }
     // модель правят и без сеанса агента, тогда папка — та, куда он сохраняет
     final folder = (await _dir()).path;
     final (real, inside) = await _resolve(File(path).isAbsolute ? path : '$folder${Platform.pathSeparator}$path', folder);
