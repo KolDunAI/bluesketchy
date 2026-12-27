@@ -8,13 +8,17 @@ enum PaintKind { all, body, feature, face, height }
 /// Правило покраски (bs_doc_paint_json, 0.30). Правила идут списком, более
 /// поздние перекрывают ранние.
 class PaintRule {
-  const PaintRule.all(this.rgb) : kind = PaintKind.all, ref = null, feature = null, from = null, to = null, used = true, fromValue = null, toValue = null, error = null;
-  const PaintRule.body(this.ref, this.rgb) : kind = PaintKind.body, feature = null, from = null, to = null, used = true, fromValue = null, toValue = null, error = null;
-  const PaintRule.feature(this.feature, this.rgb) : kind = PaintKind.feature, ref = null, from = null, to = null, used = true, fromValue = null, toValue = null, error = null;
-  const PaintRule.face(this.ref, this.rgb) : kind = PaintKind.face, feature = null, from = null, to = null, used = true, fromValue = null, toValue = null, error = null;
+  const PaintRule.all(this.rgb) : kind = PaintKind.all, ref = null, feature = null, from = null, to = null, fromRef = null, toRef = null, fromSide = null, toSide = null, distance = null, used = true, fromValue = null, toValue = null, error = null;
+  const PaintRule.body(this.ref, this.rgb) : kind = PaintKind.body, feature = null, from = null, to = null, fromRef = null, toRef = null, fromSide = null, toSide = null, distance = null, used = true, fromValue = null, toValue = null, error = null;
+  const PaintRule.feature(this.feature, this.rgb) : kind = PaintKind.feature, ref = null, from = null, to = null, fromRef = null, toRef = null, fromSide = null, toSide = null, distance = null, used = true, fromValue = null, toValue = null, error = null;
+  const PaintRule.face(this.ref, this.rgb) : kind = PaintKind.face, feature = null, from = null, to = null, fromRef = null, toRef = null, fromSide = null, toSide = null, distance = null, used = true, fromValue = null, toValue = null, error = null;
 
   /// Всё между высотами по оси Z; пустая граница — без предела.
-  const PaintRule.height(this.from, this.to, this.rgb) : kind = PaintKind.height, ref = null, feature = null, used = true, fromValue = null, toValue = null, error = null;
+  /// С [fromRef] и [toRef] (0.31) граница следует за объектом, гранью, ребром
+  /// или точкой, а [from] и [to] — отступ от неё вверх. Сторона
+  /// `bottom`/`top` — низ или верх выбранного, null — захватить его целиком.
+  /// [distance] вместо «до» — расстояние от начала, вниз со знаком минус.
+  const PaintRule.height(this.from, this.to, this.rgb, {this.fromRef, this.toRef, this.fromSide, this.toSide, this.distance}) : kind = PaintKind.height, ref = null, feature = null, used = true, fromValue = null, toValue = null, error = null;
 
   PaintRule.fromJson(Map<String, Object?> j)
       : kind = PaintKind.values.asNameMap()[j['kind']] ?? PaintKind.all,
@@ -23,6 +27,11 @@ class PaintRule {
         feature = (j['feature'] as num?)?.toInt(),
         from = j['from'] as String?,
         to = j['to'] as String?,
+        fromRef = j['from_ref'] as String?,
+        toRef = j['to_ref'] as String?,
+        fromSide = j['from_side'] as String?,
+        toSide = j['to_side'] as String?,
+        distance = j['distance'] as String?,
         used = j['used'] != false,
         fromValue = (j['from_value'] as num?)?.toDouble(),
         toValue = (j['to_value'] as num?)?.toDouble(),
@@ -35,6 +44,7 @@ class PaintRule {
   final String? ref;
   final int? feature;
   final String? from, to;
+  final String? fromRef, toRef, fromSide, toSide, distance;
 
   /// Что-то красит сейчас. false — грань или операция пропала.
   final bool used;
@@ -53,13 +63,22 @@ class PaintRule {
         'color': rgb == null ? null : hex(rgb!),
         if (ref != null) 'ref': ref,
         if (feature != null) 'feature': feature,
-        if (kind == PaintKind.height) ...{'from': from, 'to': to},
+        if (kind == PaintKind.height) ...{
+          'from': from,
+          'to': to,
+          'from_ref': ?fromRef,
+          'to_ref': ?toRef,
+          'from_side': ?fromSide,
+          'to_side': ?toSide,
+          'distance': ?distance,
+        },
       };
 
   PaintRule withColor(int? c) => PaintRule.fromJson({...toJson(), 'color': c == null ? null : hex(c)});
 
   bool sameTarget(PaintRule o) =>
-      kind == o.kind && ref == o.ref && feature == o.feature && from == o.from && to == o.to;
+      kind == o.kind && ref == o.ref && feature == o.feature && from == o.from && to == o.to &&
+      fromRef == o.fromRef && toRef == o.toRef && fromSide == o.fromSide && toSide == o.toSide && distance == o.distance;
 
   int? get bodyId => ref == null ? null : int.tryParse(RegExp(r'^\w+:(\d+)').firstMatch(ref!)?.group(1) ?? '');
 

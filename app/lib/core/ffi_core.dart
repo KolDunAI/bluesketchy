@@ -212,6 +212,8 @@ class _Bs {
         export3mf = l.lookupFunction<
             Int32 Function(_Doc, _Str, Pointer<Int64>, Int32, Pointer<_BsStlOptions>, Pointer<Int64>),
             int Function(_Doc, _Str, Pointer<Int64>, int, Pointer<_BsStlOptions>, Pointer<Int64>)>('bs_export_3mf'),
+        docDistance = l.lookupFunction<Int32 Function(_Doc, _Str, _Str, Pointer<Double>),
+            int Function(_Doc, _Str, _Str, Pointer<Double>)>('bs_doc_distance'),
         paintSetJson = l.lookupFunction<Int32 Function(_Doc, _Str), int Function(_Doc, _Str)>('bs_doc_paint_set_json'),
         paintJson = l.lookupFunction<Int32 Function(_Doc, _OutStr), int Function(_Doc, _OutStr)>('bs_doc_paint_json'),
         sceneBodyTriColors = l.lookupFunction<Pointer<Uint32> Function(_Scene, Int32),
@@ -449,6 +451,7 @@ class _Bs {
   final int Function(_Doc, _Str, Pointer<Int64>, int, Pointer<_BsStlOptions>, Pointer<Int64>) exportStl;
   final int Function(_Doc, _Str, Pointer<Int64>, int, Pointer<_BsStlOptions>, Pointer<Int64>) export3mf;
   final int Function(_Doc, _Str) paintSetJson;
+  final int Function(_Doc, _Str, _Str, Pointer<Double>) docDistance;
   final int Function(_Doc, _OutStr) paintJson;
   final Pointer<Uint32> Function(_Scene, int) sceneBodyTriColors;
   final int Function(int) jobCancel;
@@ -659,7 +662,7 @@ class FfiCore implements BlueSketchCore {
   }
 
   /// major*100 + minor, с которыми собраны эти привязки.
-  static const kApiMajorMinor = 29;
+  static const kApiMajorMinor = 31;
 
   final _Bs _b;
   final _events = StreamController<CoreEvent>.broadcast();
@@ -1127,6 +1130,13 @@ class FfiDocument implements CoreDocument {
         for (final r in (_core._outJson((o) => _b.paintJson(_h, o)) as List?) ?? const [])
           PaintRule.fromJson((r as Map).cast()),
       ];
+
+  @override
+  double distance(String refA, String refB) => _with((s) {
+        final out = s.alloc<Double>(8);
+        _core._check(_b.docDistance(_h, s.str(refA), s.str(refB), out));
+        return out.value;
+      });
 
   @override
   void setPaint(List<PaintRule> rules) =>

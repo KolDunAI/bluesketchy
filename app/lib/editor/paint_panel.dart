@@ -5,7 +5,8 @@ import '../core/core_api.dart';
 import '../state/editor_controller.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
-import '../widgets/scrub.dart';
+import '../state/geo_pick.dart';
+import 'value_field.dart';
 
 /// Готовые цвета: обычные пластики для печати.
 const kPaintColors = <(int, String)>[
@@ -44,11 +45,17 @@ class _PaintPanelState extends State<PaintPanel> {
   final _hex = TextEditingController();
   final _from = TextEditingController();
   final _to = TextEditingController();
+  final _dist = TextEditingController();
+  String? _fromRef, _toRef, _fromSide, _toSide;
+  bool _byDist = false;
+
+  /// Правило, которое меняют; null — новое.
+  PaintRule? _editing;
   final _layer = TextEditingController(text: '0.2');
 
   @override
   void dispose() {
-    for (final t in [_hex, _from, _to, _layer]) {
+    for (final t in [_hex, _from, _to, _dist, _layer]) {
       t.dispose();
     }
     super.dispose();
@@ -68,13 +75,100 @@ class _PaintPanelState extends State<PaintPanel> {
     PaintKind.all => 'Вся модель',
     PaintKind.body => 'Объект ${_feature(_owner(r.bodyId!))}',
     PaintKind.feature => 'Операция ${_feature(r.feature!)}',
-    PaintKind.face => 'Грань, ${_feature(EditorController.faceFeature(r.ref!))}',
-    PaintKind.height => switch ((r.from, r.to)) {
-      (final f?, final t?) => 'Высота от $f до $t',
-      (final f?, null) => 'Выше $f',
-      (_, final t) => 'Ниже $t',
+    PaintKind.face =>
+      'Грань, ${_feature(EditorController.faceFeature(r.ref!))}',
+    PaintKind.height => switch ((
+      _end(r.fromRef, r.from),
+      _end(r.toRef, r.to),
+      r.distance,
+    )) {
+      (final f?, _, final d?) => 'От $f на $d',
+      (final f?, final t?, _) => 'От $f до $t',
+      (final f?, null, _) => 'Выше $f',
+      (_, final t, _) => 'Ниже $t',
     },
   };
+
+  /// «грани «Корпус» + 2», просто «2» или null, если границы нет.
+  String? _end(String? ref, String? v) => ref == null
+      ? v
+      : '${c.geoLabel(ref, of: true)}${v == null
+            ? ''
+            : v.startsWith('-')
+            ? ' − ${v.substring(1).trim()}'
+            : ' + $v'}';
+
+  void _syncEnds() => c.paintEnds = [?_fromRef, if (!_byDist) ?_toRef];
+
+  void _pickEnd(bool top) => c.startGeoPick(
+    GeoPick(
+      title: top ? 'Красить до' : 'Красить от',
+      onDone: (r) {
+        if (!mounted) return;
+        setState(() {
+          if (top) {
+            _toRef = r.first;
+            _toSide = null;
+            _to.clear();
+          } else {
+            _fromRef = r.first;
+            _fromSide = null;
+            _from.clear();
+          }
+          _syncEnds();
+        });
+      },
+    ),
+  );
+
+  PaintRule get _span {
+    String? v(TextEditingController t) =>
+        t.text.trim().isEmpty ? null : t.text.trim();
+    return PaintRule.height(
+      v(_from),
+      _byDist ? null : v(_to),
+      _rgb,
+      fromRef: _fromRef,
+      fromSide: _fromSide,
+      toRef: _byDist ? null : _toRef,
+      toSide: _byDist ? null : _toSide,
+      distance: _byDist ? v(_dist) : null,
+    );
+  }
+
+  void _paintSpan() {
+    final r = _span;
+    if (_byDist && r.distance == null) {
+      setState(() => _distError = true);
+      return;
+    }
+    final edit = _editing;
+    // подсветка выбранного закрыла бы новый цвет
+    c.paintEnds = const [];
+    if (c.paintHeight(r, instead: edit)) {
+      setState(() => _editing = edit == null ? null : r);
+    }
+  }
+
+  bool _distError = false;
+
+  /// Правило высоты — обратно в поля, чтобы поменять.
+  void _edit(PaintRule r) {
+    c.setPaintKind(PaintKind.height);
+    setState(() {
+      _editing = r;
+      _rgb = r.rgb;
+      _from.text = r.from ?? '';
+      _to.text = r.to ?? '';
+      _dist.text = r.distance ?? '';
+      _byDist = r.distance != null;
+      _fromRef = r.fromRef;
+      _toRef = r.toRef;
+      _fromSide = r.fromSide;
+      _toSide = r.toSide;
+      _syncEnds();
+    });
+  }
 
   /// Операция тела: у копий массива номер тела составной (см. ядро).
   static int _owner(int body) =>
@@ -92,6 +186,10 @@ class _PaintPanelState extends State<PaintPanel> {
     final kind = c.paintKind;
     final n = c.paintTargets(_rgb).length;
     final height = kind == PaintKind.height;
+    // правило могли удалить или отменить
+    final editing = _editing != null && rules.any(_editing!.sameTarget)
+        ? _editing
+        : _editing = null;
     final hint = TextStyle(fontSize: 12, color: p.textMuted);
     return GlassCard(
       solid: true,
@@ -195,20 +293,53 @@ class _PaintPanelState extends State<PaintPanel> {
             ),
             const SizedBox(height: 8),
             if (height) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _heightField(_from, 'От, мм', 'от стола', top: false),
+              _endField(_from, 'От, мм', 'от стола', top: false),
+              const SizedBox(height: 8),
+              GlassSegmented<bool>(
+                value: _byDist,
+                items: const [
+                  (
+                    value: false,
+                    icon: Icons.vertical_align_top,
+                    label: 'До',
+                    showLabel: true,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _heightField(_to, 'До, мм', 'до верха', top: true),
+                  (
+                    value: true,
+                    icon: Icons.height,
+                    label: 'На расстояние',
+                    showLabel: true,
                   ),
                 ],
+                onChanged: (v) => setState(() {
+                  _byDist = v;
+                  _distError = false;
+                  _syncEnds();
+                }),
               ),
+              const SizedBox(height: 8),
+              if (_byDist)
+                ValueField(
+                  controller: _dist,
+                  label: 'Расстояние, мм',
+                  measure: c,
+                  unit: '',
+                  empty: () => '0',
+                  decoration: InputDecoration(
+                    hintText: 'вверх, с минусом — вниз',
+                    errorText: _distError ? 'Введите расстояние' : null,
+                    isDense: true,
+                  ),
+                  onChanged: (_) {
+                    if (_distError) setState(() => _distError = false);
+                  },
+                  onSubmitted: (_) => _paintSpan(),
+                )
+              else
+                _endField(_to, 'До, мм', 'до верха', top: true),
               const SizedBox(height: 4),
               Text(
-                'Число или формула с параметрами. Число меняется протяжкой по полю влево и вправо. Кнопка в поле берёт высоту выбранной грани.',
+                'Число, формула или кнопка: выбрать грань, ребро, точку или объект на модели. Протяжка по полю меняет число.',
                 style: hint,
               ),
             ] else if (kind != PaintKind.all)
@@ -227,16 +358,27 @@ class _PaintPanelState extends State<PaintPanel> {
             GlassButton(
               key: const ValueKey('paint-apply'),
               icon: Icons.format_paint,
-              label: _rgb == null ? 'Снять покраску' : 'Покрасить',
-              tooltip: 'Поверх уже покрашенного',
+              label: height && editing != null
+                  ? 'Изменить'
+                  : _rgb == null
+                  ? 'Снять покраску'
+                  : 'Покрасить',
+              tooltip: height && editing != null
+                  ? 'Заменить выбранное правило'
+                  : 'Поверх уже покрашенного',
               glow: true,
               expand: true,
               onPressed: height
-                  ? () => c.paintHeight(_from.text, _to.text, _rgb)
+                  ? _paintSpan
                   : n > 0
                   ? () => c.paintPicked(_rgb)
                   : null,
             ),
+            if (height && editing != null)
+              TextButton(
+                onPressed: () => setState(() => _editing = null),
+                child: const Text('Не менять, красить новое'),
+              ),
             if (c.message != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -280,36 +422,84 @@ class _PaintPanelState extends State<PaintPanel> {
     return z ?? 0;
   }
 
-  Widget _heightField(
+  /// Граница диапазона: число или отступ от выбранного на модели.
+  Widget _endField(
     TextEditingController t,
     String label,
     String empty, {
     required bool top,
-  }) =>
-      ScrubArea(
-        overField: true,
-        value: () => t.text.trim().isEmpty ? _mm(_modelZ(top)) : t.text,
-        onChanged: (v) => t.value = TextEditingValue(
-          text: v,
-          selection: TextSelection.collapsed(offset: v.length),
-        ),
-        child: TextField(
-        controller: t,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: empty,
-          isDense: true,
-          suffixIcon: IconButton(
-            icon: const Icon(Icons.colorize, size: 18),
-            tooltip: 'Высота выбранной грани',
-            onPressed: c.pickedFaceTop == null
-                ? null
-                : () => setState(() => t.text = _mm(c.pickedFaceTop!)),
+  }) {
+    final ref = top ? _toRef : _fromRef;
+    final side = top ? _toSide : _fromSide;
+    final h = ref == null ? null : c.refHeights(ref);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ValueField(
+          controller: t,
+          label: ref == null
+              ? label
+              : top
+              ? 'До: отступ вверх, мм'
+              : 'От: отступ вверх, мм',
+          empty: () => ref == null ? _mm(_modelZ(top)) : '0',
+          decoration: InputDecoration(
+            hintText: ref == null ? empty : '0',
+            isDense: true,
           ),
+          suffix: IconButton(
+            key: ValueKey(top ? 'paint-pick-to' : 'paint-pick-from'),
+            icon: const Icon(Icons.ads_click, size: 18),
+            tooltip: 'Выбрать на модели: грань, ребро, точку или объект',
+            onPressed: () => _pickEnd(top),
+          ),
+          onChanged: (_) {},
+          onSubmitted: (_) => _paintSpan(),
         ),
-        onSubmitted: (_) => c.paintHeight(_from.text, _to.text, _rgb),
-      ),
+        if (ref != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                InputChip(
+                  label: Text(c.geoLabel(ref)),
+                  deleteButtonTooltipMessage: 'Задать числом',
+                  onDeleted: () => setState(() {
+                    if (top) {
+                      _toRef = _toSide = null;
+                    } else {
+                      _fromRef = _fromSide = null;
+                    }
+                    t.clear();
+                    _syncEnds();
+                  }),
+                ),
+                // у плоской грани и точки высота одна
+                if (h != null && h.$2 - h.$1 > 1e-3)
+                  ActionChip(
+                    label: Text(switch (side) {
+                      'bottom' => 'по низу',
+                      'top' => 'по верху',
+                      _ => 'целиком',
+                    }),
+                    tooltip: 'Какая высота выбранного: целиком, низ или верх',
+                    onPressed: () => setState(() {
+                      final next = switch (side) {
+                        null => 'bottom',
+                        'bottom' => 'top',
+                        _ => null,
+                      };
+                      top ? _toSide = next : _fromSide = next;
+                    }),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
+  }
 
   Widget _rule(List<PaintRule> rules, int i, GlassPalette p, TextStyle hint) {
     final r = rules[i];
@@ -331,21 +521,33 @@ class _PaintPanelState extends State<PaintPanel> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _name(r),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, color: p.text),
-                ),
-                if (note != null)
+            child: InkWell(
+              onTap: r.kind == PaintKind.height ? () => _edit(r) : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    note,
-                    style: hint.copyWith(color: SemanticColors.warning),
+                    _name(r),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: p.text),
                   ),
-              ],
+                  if (note != null)
+                    Text(
+                      note,
+                      style: hint.copyWith(color: SemanticColors.warning),
+                    )
+                  else if (r.fromRef != null ||
+                      r.toRef != null ||
+                      r.distance != null)
+                    Text(switch ((r.fromValue, r.toValue)) {
+                      (final a?, final b?) => '${_mm(a)}–${_mm(b)} мм',
+                      (final a?, _) => 'выше ${_mm(a)} мм',
+                      (_, final b?) => 'ниже ${_mm(b)} мм',
+                      _ => '',
+                    }, style: hint),
+                ],
+              ),
             ),
           ),
           if (i < rules.length - 1)

@@ -30,6 +30,7 @@ import '../widgets/glass_dialog.dart';
 import '../widgets/numeric_pad.dart';
 import 'array_panel.dart';
 import 'paint_panel.dart';
+import 'value_field.dart';
 import 'browser.dart';
 import '../drawing/drawing_screen.dart';
 import 'commands.dart';
@@ -883,7 +884,11 @@ class _EditorScreenState extends State<EditorScreen>
             pickSceneEdges: c.editOnlyEdges,
             hiddenSketches: c.usedSketches,
             pickLines: c.axisCandidates,
-            selectedLine: c.operation?.type == FeatureType.extrude
+            selectedLine: c.geoPick != null
+                ? c.geoPick!.refs.firstOrNull
+                : c.painting
+                ? c.paintEnds.where((r) => r.startsWith('vertex:')).firstOrNull
+                : c.operation?.type == FeatureType.extrude
                 ? c.operation?.directionRef
                 : c.operation?.axis,
             onPickLine: c.pickAxis,
@@ -1285,6 +1290,15 @@ class _EditorScreenState extends State<EditorScreen>
                     ),
                   ),
                 ),
+              ),
+
+            // поле ввода ждёт выбора на модели
+            if (c.geoPick != null && !sketch)
+              Positioned(
+                top: topEdge - gap / 2,
+                left: _occupied.left,
+                right: _occupied.right,
+                child: Center(child: overlay(GeoPickBar(c: c))),
               ),
 
             // измерение: результат по центру под шапкой
