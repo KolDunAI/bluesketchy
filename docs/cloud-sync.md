@@ -27,6 +27,12 @@
 
 1. [Google Cloud Console](https://console.cloud.google.com/): создать проект и включить в нём Google Drive API.
 2. Google Auth Platform: Audience — External, затем «Publish app». В режиме Testing вход слетает каждые 7 дней.
+   Branding, раздел App domain (страницы лежат в `docs/`, их публикует GitHub Pages; при изменении работы с данными
+   обновить `privacy.html` и `ru/privacy.html`):
+   - home page: `https://koldunai.github.io/bluesketchy/`
+   - privacy policy: `https://koldunai.github.io/bluesketchy/privacy.html`
+   - terms of service: `https://koldunai.github.io/bluesketchy/terms.html`
+   - Authorized domains: `koldunai.github.io`
 3. Clients, тип Android: пакет `com.bluesketch.bluesketch` и SHA-1 ключа, которым подписан APK
    (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`).
    APK, собранный на другом ПК, подписан другим ключом: для него нужен ещё один Android-клиент.
