@@ -1126,14 +1126,15 @@ class EditorController extends ChangeNotifier {
   /// Инструмент выделения активен: выбран явно или идёт операция (там
   /// выделение включено всегда). Тогда показываются фильтры выделения.
   bool get selectionToolActive =>
-      geoPick == null && selectPanel ||
-      inOperation ||
-      (mode == EditorMode.sketch &&
-          tool == SketchTool.select &&
-          !projecting &&
-          !measuring &&
-          editTool == null) ||
-      (mode == EditorMode.model && !measuring);
+      geoPick == null &&
+      (selectPanel ||
+          inOperation ||
+          (mode == EditorMode.sketch &&
+              tool == SketchTool.select &&
+              !projecting &&
+              !measuring &&
+              editTool == null) ||
+          (mode == EditorMode.model && !measuring));
 
   void openSelectPanel() {
     if (mode == EditorMode.sketch) setTool(SketchTool.select);

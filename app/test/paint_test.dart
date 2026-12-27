@@ -486,12 +486,6 @@ void main() {
           _box(d, '3 mm');
         }
         await _ready(d);
-        d.setPaint(const [
-          PaintRule.all(0xF5F5F2),
-          PaintRule.height('1.8', '2.4', 0x16181C),
-          PaintRule.height('2.4', null, 0xC0C5CC),
-        ]);
-        await _ready(d);
       });
       final c = editor(d);
       final key = GlobalKey();
@@ -507,6 +501,12 @@ void main() {
         await settle(t, c);
       }
 
+      c.setPaint(const [
+        PaintRule.all(0xF5F5F2),
+        PaintRule.height('1.8', '2.4', 0x16181C),
+        PaintRule.height('2.4', null, 0xC0C5CC),
+      ]);
+      await settle(t, c);
       await pick('paint-pick-from');
       c.setGeoKind(GeoKind.object);
       c.pickInModel(ModelPick(PickKind.face, c.scene!.bodies[0].bodyId, 0, 0, c.scene!.faceRef(0, 0)));
@@ -517,7 +517,12 @@ void main() {
         await t.pump(const Duration(milliseconds: 60));
       }
       expect(t.takeException(), isNull);
+      // на телефоне окно на время выбора спрятано
+      expect(find.byType(PaintPanel), name == 'phone' ? findsNothing : findsOneWidget);
+      c.cancelGeoPick();
+      await settle(t, c);
       expect(find.byType(PaintPanel), findsOneWidget);
+      expect(t.takeException(), isNull);
       if (out != null) {
         await t.runAsync(() async {
           final im = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);

@@ -1150,10 +1150,13 @@ class _EditorScreenState extends State<EditorScreen>
                         if (_opPanelHeight != h)
                           setState(() => _opPanelHeight = h);
                       },
-                      child: OperationPanel(
-                        c: c,
-                        onEditDistance: () =>
-                            setState(() => _editingDistance = true),
+                      child: Offstage(
+                        offstage: c.geoPick != null,
+                        child: OperationPanel(
+                          c: c,
+                          onEditDistance: () =>
+                              setState(() => _editingDistance = true),
+                        ),
                       ),
                     ),
                   ),
@@ -1201,10 +1204,14 @@ class _EditorScreenState extends State<EditorScreen>
                   child: GlassScope.overlay(
                     context,
                     base,
-                    PaintPanel(
-                      key: const ValueKey('paintPanel'),
-                      c: c,
-                      onExport: () => show3mfExport(context, c),
+                    // на телефоне окно закрывает модель: на время выбора прячем
+                    Offstage(
+                      offstage: narrow && c.geoPick != null,
+                      child: PaintPanel(
+                        key: const ValueKey('paintPanel'),
+                        c: c,
+                        onExport: () => show3mfExport(context, c),
+                      ),
                     ),
                   ),
                 ),
