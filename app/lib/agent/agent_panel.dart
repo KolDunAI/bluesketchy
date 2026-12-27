@@ -22,7 +22,8 @@ import 'agent_controller.dart';
 import 'agent_items.dart';
 import 'agent_markdown.dart';
 import 'agent_settings.dart';
-import 'api_chat.dart' show kModelToolTitles;
+import 'api_chat.dart' show toolTitle;
+import 'chat_history_view.dart';
 
 /// Открыть ссылку только после показа полного адреса.
 Future<bool> confirmOpenUrl(BuildContext context, Uri url, {String? message}) async {
@@ -150,23 +151,6 @@ class _AgentPanelState extends State<AgentPanel> {
     'Проверь, что все стенки не тоньше 0,4 мм для печати',
   ];
 
-  Future<void> _clearChat() async {
-    final chat = a.chat;
-    if (chat == null || chat.messages.isEmpty) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => GlassDialog(
-        title: const Text('Начать новый разговор?'),
-        content: const Text('Этот разговор удалится. Модель не изменится.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Начать')),
-        ],
-      ),
-    );
-    if (ok == true) chat.clear();
-  }
-
   Widget _chatView(BuildContext context) => AgentChatView(
     key: ObjectKey(a.chat),
     controller: a.chat!,
@@ -223,7 +207,6 @@ class _AgentPanelState extends State<AgentPanel> {
 
   Widget _header(BuildContext context) {
     final p = GlassScope.paletteOf(context);
-    final c = a.client;
     return Row(
       children: [
         Expanded(
@@ -231,7 +214,7 @@ class _AgentPanelState extends State<AgentPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                a.sessionTitle.isNotEmpty ? a.sessionTitle : 'Агент',
+                a.currentChatTitle.isNotEmpty ? a.currentChatTitle : 'Агент',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: p.text),
@@ -250,28 +233,19 @@ class _AgentPanelState extends State<AgentPanel> {
             ],
           ),
         ),
-        if (a.chat != null)
+        if (a.chat != null || a.state == AgentState.ready)
           GlassButton(
             icon: Icons.add_comment_outlined,
             tooltip: 'Новый разговор',
             small: true,
-            onPressed: _clearChat,
+            onPressed: a.busy ? null : a.newChat,
           ),
-        if (a.state == AgentState.ready) ...[
-          GlassButton(
-            icon: Icons.add_comment_outlined,
-            tooltip: 'Новый разговор',
-            small: true,
-            onPressed: a.busy ? null : () => a.openSession(null),
-          ),
-          if (c?.canList ?? false)
-            GlassButton(
-              icon: Icons.history,
-              tooltip: 'Прошлые разговоры',
-              small: true,
-              onPressed: a.busy ? null : () => showAgentHistory(context, a),
-            ),
-        ],
+        GlassButton(
+          icon: Icons.history,
+          tooltip: 'История разговоров',
+          small: true,
+          onPressed: () => showAgentHistory(context, a),
+        ),
         GlassButton(
           icon: Icons.tune,
           tooltip: 'Настройки агента',
@@ -455,7 +429,7 @@ class _AgentPanelState extends State<AgentPanel> {
               return Padding(
                 key: ObjectKey(it),
                 padding: const EdgeInsets.only(top: 10),
-                child: _AgentItemView(a: a, item: it, last: i == 1),
+                child: AgentItemView(a: a, item: it, last: i == 1),
               );
             },
           ),
@@ -704,17 +678,18 @@ class _AgentPanelState extends State<AgentPanel> {
 
 // ---------------------------------------------------------------------------
 
-class _AgentItemView extends StatefulWidget {
-  const _AgentItemView({required this.a, required this.item, required this.last});
+/// Одно сообщение, действие или план.
+class AgentItemView extends StatefulWidget {
+  const AgentItemView({super.key, required this.a, required this.item, required this.last});
   final AgentController a;
   final AgentItem item;
   final bool last;
 
   @override
-  State<_AgentItemView> createState() => _AgentItemViewState();
+  State<AgentItemView> createState() => _ItemViewState();
 }
 
-class _AgentItemViewState extends State<_AgentItemView> {
+class _ItemViewState extends State<AgentItemView> {
   bool? _open;
 
   void _link(String s) {
@@ -964,16 +939,6 @@ class _AgentItemViewState extends State<_AgentItemView> {
       ],
     );
   }
-}
-
-/// Понятное имя для инструментов самой модели.
-String toolTitle(ToolItem t) {
-  final m = RegExp(r'^(?:mcp__)?bluesketch(?:__|[./: ])(\w+)$').firstMatch(t.name);
-  final base = m == null ? null : kModelToolTitles[m[1]];
-  if (base == null) return t.title.isEmpty ? (t.name.isEmpty ? 'Инструмент' : t.name) : t.title;
-  final r = asJson(t.rawInput);
-  final extra = r['name'] ?? r['type'];
-  return extra is String && extra.isNotEmpty ? '$base: ${cleanLabel(extra)}' : base;
 }
 
 // ---------------------------------------------------------------------------

@@ -110,7 +110,7 @@ void main() {
       final list = find.byType(ListView).hitTestable().first;
       await t.drag(list, const Offset(0, 300));
       await beat();
-      expect(find.text('привет'), findsOneWidget);
+      expect(find.text('привет'), findsNWidgets(2), reason: 'сообщение и название разговора');
       expect(find.text('Изучает модель'), findsOneWidget);
       await t.tap(find.text('Разрешить раз'));
       await beat();

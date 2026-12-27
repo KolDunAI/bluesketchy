@@ -138,7 +138,13 @@ class _AppShellState extends State<AppShell>
     _cloudTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (_foreground) _cloud.syncNow(silent: true);
     });
-    _agent = AgentController(settings: widget.settings, core: widget.core);
+    _agent = AgentController(
+      settings: widget.settings,
+      core: widget.core,
+      projectTitles: () => {
+        for (final e in widget.library.entries) e.path: e.info.name,
+      },
+    );
     _bridge = AgentBridge(
       settings: widget.settings,
       agent: () => _agent.bridgeAgent,
