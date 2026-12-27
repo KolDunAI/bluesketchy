@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import '../core/core_api.dart';
 import 'sketch_measure.dart';
 import '../model/op_handles.dart';
+import '../canvas/blueprint_painter.dart' show SheetImage;
 import '../canvas/sketch_topology.dart';
 import '../model/model_view.dart' show PickLine;
 import '../model/pick.dart';
+import '../picture/picture_file.dart';
 import 'geo_pick.dart';
 import 'op_specs.dart';
 
@@ -738,9 +741,10 @@ class EditorController extends ChangeNotifier {
     final op = operation;
     if (op == null || op.sketchId == 0 || op.profiles.isEmpty) return false;
     try {
-      return doc
-          .sketchProfiles(op.sketchId)
-          .any((p) => op.profiles.contains(p.id) && p.holes.isNotEmpty);
+      final ids = regionIds(op.sketchId, op.profiles);
+      return regionsOf(
+        op.sketchId,
+      ).any((p) => ids.contains(p.id) && p.holes.isNotEmpty);
     } on CoreException {
       return false;
     }
@@ -918,6 +922,7 @@ class EditorController extends ChangeNotifier {
       profiles = const [];
       patterns = const [];
       projections = const [];
+      sketchPictures = const [];
       return;
     }
     final snap = s.snapshot;
@@ -936,6 +941,13 @@ class EditorController extends ChangeNotifier {
         projections = s.projections();
       } on CoreException {
         projections = const [];
+      }
+      try {
+        sketchPictures = snap.entities.any((e) => e.picture)
+            ? s.pictures()
+            : const [];
+      } on CoreException {
+        sketchPictures = const [];
       }
       profiles = s.profiles();
       params = doc.params();
@@ -1096,7 +1108,7 @@ class EditorController extends ChangeNotifier {
       (f) => f.type != FeatureType.sketch,
     );
     if (autoExtrude && core.has3d && noBodies && profs.isNotEmpty) {
-      startExtrude(id, profs.map((p) => p.id).toSet());
+      startExtrude(id, defaultRegions(id, profs));
     }
     save();
     notifyListeners();
@@ -2801,7 +2813,7 @@ class EditorController extends ChangeNotifier {
 
   /// Все экземпляры массивов, связанные с выбранным, — для подсветки.
   Set<int> get linkedToSelection {
-    final out = <int>{};
+    final out = <int>{...?selectedPicture?.ids};
     for (final p in patterns) {
       if (p.all.any(selection.contains)) out.addAll(p.all);
     }
@@ -3414,7 +3426,8 @@ class EditorController extends ChangeNotifier {
               while (a1 <= a0) {
                 a1 += 2 * math.pi;
               }
-              const n = 48;
+              // мелкие дуги картинок — тысячами: точек по углу
+              final n = (48 * (a1 - a0) / (2 * math.pi)).ceil().clamp(4, 48);
               for (var k = 0; k <= n; k++) {
                 final a = a0 + (a1 - a0) * k / n;
                 pts.add(
@@ -3529,7 +3542,10 @@ class EditorController extends ChangeNotifier {
       return out;
     }
     if (!op.usesProfiles || op.sketchId == 0) return const [];
-    return [for (final id in op.profiles) SketchPick.profile(op.sketchId, id)];
+    return [
+      for (final id in regionIds(op.sketchId, op.profiles))
+        SketchPick.profile(op.sketchId, id),
+    ];
   }
 
   /// Касание по чертежу в 3D. В выдавливании и вращении по этому чертежу —
@@ -6464,10 +6480,10 @@ class EditorController extends ChangeNotifier {
     if (op.sketchId == 0) return null;
     try {
       final pl = doc.sketchPlane(op.sketchId);
-      final profs = doc
-          .sketchProfiles(op.sketchId)
-          .where((p) => op.profiles.contains(p.id))
-          .toList();
+      final ids = regionIds(op.sketchId, op.profiles);
+      final profs = regionsOf(
+        op.sketchId,
+      ).where((p) => ids.contains(p.id)).toList();
       if (profs.isEmpty) return null;
       var sx = 0.0, sy = 0.0, n = 0;
       for (final p in profs) {
@@ -6722,13 +6738,213 @@ class EditorController extends ChangeNotifier {
   }
 
   void toggleOperationProfile(String id) => updateOperation((op) {
+    if (id.contains('/picture:')) {
+      // вся картинка вместо её отдельных областей — и наоборот
+      final own = regionIds(op.sketchId, {id});
+      final on = op.profiles.contains(id);
+      op.profiles.removeAll(own);
+      on ? op.profiles.remove(id) : op.profiles.add(id);
+      return;
+    }
+    for (final r in op.profiles.toList()) {
+      if (!r.contains('/picture:')) continue;
+      final own = regionIds(op.sketchId, {r});
+      if (!own.contains(id)) continue;
+      // без одной области картинка берётся по областям
+      op.profiles
+        ..remove(r)
+        ..addAll(own.where((x) => x != id));
+      return;
+    }
     op.profiles.contains(id) ? op.profiles.remove(id) : op.profiles.add(id);
   });
+
+  // ---------------------------------------------------------------------
+  // Картинки (0.33)
+  // ---------------------------------------------------------------------
+
+  /// Исходники картинок проекта и фото для показа.
+  late final PictureStore pictures = PictureStore(core, () => doc, () {
+    if (!_disposed) notifyListeners();
+  });
+
+  /// Картинки открытого чертежа.
+  List<SketchPicture> sketchPictures = const [];
+
+  /// Картинка, к которой относится выделение.
+  SketchPicture? get selectedPicture => selection.isEmpty
+      ? null
+      : sketchPictures.where((p) => selection.any(p.ids.contains)).firstOrNull;
+
+  /// Контуры картинки — в открытый чертёж ([replace] — вместо прежних).
+  bool putPicture(
+    CorePicture picture,
+    Map<String, Object?> options, {
+    int replace = 0,
+  }) {
+    final s = session;
+    if (s == null) return false;
+    final id = _guard(() {
+      final id = s.setPicture(picture, options, replace: replace);
+      pictures.commit('${options['source']}');
+      return id;
+    });
+    if (id == null) return false;
+    // линии картинки стоят на месте сами: выделение для них не нужно
+    selection.clear();
+    notifyListeners();
+    return true;
+  }
+
+  void unlinkSelectedPicture() {
+    final p = selectedPicture, s = session;
+    if (p == null || s == null) return;
+    _guard(() => s.unlinkPicture(p.id));
+  }
+
+  /// Поставить фото на плоскость: дальше — панель операции.
+  void startImage(PictureFile f, double aspect) {
+    pictures.add(f);
+    final face = pickedPlanarFace;
+    startSpec(
+      OpSpec.of(FeatureType.image)!,
+      preset: {
+        'source': f.source,
+        'aspect': aspect,
+        'plane': face?.ref ?? 'origin/xy',
+      },
+    );
+  }
+
+  String _imagesKey = '';
+  List<PlacedImage> _images = const [];
+
+  /// Фото на плоскостях, вместе с тем, которое сейчас ставят.
+  List<PlacedImage> get placedImages {
+    final op = operation?.type == FeatureType.image ? operation : null;
+    if (op == null &&
+        !timeline.features.any((f) => f.type == FeatureType.image)) {
+      return const [];
+    }
+    final params = op?.toParams();
+    final key =
+        '${timeline.revision}|${identityHashCode(scene)}|'
+        '${op?.editingFeature}|${params == null ? '' : jsonEncode(params)}';
+    if (key == _imagesKey) return _images;
+    try {
+      _images = doc.images(params: params, feature: op?.editingFeature ?? 0);
+      _imagesKey = key;
+    } on CoreException {
+      // недописанное число: пока видно прежнее положение
+    }
+    return _images;
+  }
+
+  /// Фото, лежащие в плоскости открытого чертежа, в его осях.
+  List<SheetImage> get sheetImages {
+    final s = session;
+    if (s == null) return const [];
+    final placed = placedImages;
+    if (placed.isEmpty) return const [];
+    final SketchPlane pl;
+    try {
+      pl = doc.sketchPlane(s.featureId);
+    } on CoreException {
+      return const [];
+    }
+    double dot(List<double> a, List<double> b) =>
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    final x = pl.xDir, y = pl.yDir;
+    final n = [
+      x[1] * y[2] - x[2] * y[1],
+      x[2] * y[0] - x[0] * y[2],
+      x[0] * y[1] - x[1] * y[0],
+    ];
+    final out = <SheetImage>[];
+    for (final im in placed) {
+      final d = [for (var i = 0; i < 3; i++) im.o[i] - pl.origin[i]];
+      if (dot(d, n).abs() > 1e-3 ||
+          dot(im.x, n).abs() > 1e-4 ||
+          dot(im.y, n).abs() > 1e-4) {
+        continue;
+      }
+      final pic = pictures.image(im.source);
+      if (pic == null) continue;
+      out.add((
+        image: pic,
+        center: Vec2(dot(d, x), dot(d, y)),
+        x: Vec2(dot(im.x, x), dot(im.x, y)),
+        y: Vec2(dot(im.y, x), dot(im.y, y)),
+        width: im.width,
+        height: im.height,
+        opacity: im.opacity,
+      ));
+    }
+    return out;
+  }
+
+  final _regionCache = <int, List<SkProfile>>{};
+  Object? _regionCacheKey;
+
+  /// Области чертежа; у картинки их сотни, поэтому с кэшем по истории.
+  List<SkProfile> regionsOf(int sketchId) {
+    final key = (timeline.revision, scene);
+    if (key != _regionCacheKey) {
+      _regionCacheKey = key;
+      _regionCache.clear();
+    }
+    return _regionCache[sketchId] ??= doc.sketchProfiles(sketchId);
+  }
+
+  static String pictureRef(int sketchId, int picture) =>
+      'sketch:$sketchId/picture:$picture';
+
+  /// Ссылки контура → области: «вся картинка» — все области её материала.
+  Set<String> regionIds(int sketchId, Set<String> refs) {
+    if (!refs.any((r) => r.contains('/picture:'))) return refs;
+    final out = <String>{};
+    for (final r in refs) {
+      final m = RegExp(r'^sketch:(\d+)/picture:(\d+)$').firstMatch(r);
+      if (m == null) {
+        out.add(r);
+        continue;
+      }
+      final pic = int.parse(m[2]!);
+      try {
+        out.addAll([
+          for (final p in regionsOf(int.parse(m[1]!)))
+            if (p.picture == pic && p.material) p.id,
+        ]);
+      } on CoreException {
+        // чертежа уже нет
+      }
+    }
+    return out;
+  }
+
+  /// Контур по умолчанию: картинки целиком (без их дыр) и все остальные
+  /// области.
+  static Set<String> defaultRegions(int sketchId, List<SkProfile> regions) => {
+    for (final p in regions)
+      if (p.picture == 0)
+        p.id
+      else if (p.material)
+        pictureRef(sketchId, p.picture),
+  };
+
+  /// Картинки чертежа среди его областей.
+  static Set<int> picturesIn(List<SkProfile> regions) => {
+    for (final p in regions)
+      if (p.picture != 0 && p.material) p.picture,
+  };
 
   bool commitOperation() {
     final op = operation;
     if (op == null || op.error != null || !op.ready) return false;
     final ok = _guard(() {
+      if (op.type == FeatureType.image) {
+        pictures.commit('${op.values['source']}');
+      }
       if (op.editingFeature != 0) {
         // потерянные ссылки, вместо которых уже выбрано новое, из списков
         // убираем: иначе операция так и остаётся красной
@@ -7544,6 +7760,7 @@ class EditorController extends ChangeNotifier {
     _autosave?.cancel();
     _saveTimer?.cancel();
     _sub.cancel();
+    pictures.dispose();
     scene?.release();
     editScene?.release();
     // документ закрывается после начатых сохранений (они идут в фоне)

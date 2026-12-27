@@ -968,7 +968,7 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   }
 
   /// Настоящий путь (ссылки раскрыты) и лежит ли он в папке агента.
-  Future<(String, bool)> _resolve(Object? path) async {
+  Future<(String, bool)> _resolve(Object? path, [String? folder]) async {
     final raw = '$path';
     final f = File(raw);
     if (path is! String || !f.isAbsolute) throw const RpcError(RpcError.invalidParams, 'Нужен полный путь');
@@ -988,12 +988,26 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
     for (final r in rest) {
       real = real.endsWith(Platform.pathSeparator) ? '$real$r' : '$real${Platform.pathSeparator}$r';
     }
-    final root = await Directory(_cwd).resolveSymbolicLinks();
+    final root = await Directory(folder ?? _cwd).resolveSymbolicLinks();
     String norm(String s) => Platform.isWindows ? s.toLowerCase() : s;
     return (real, norm(real).startsWith(norm('$root${Platform.pathSeparator}')));
   }
 
   static const _maxFile = 16 << 20;
+
+  @override
+  Future<Uint8List> readPicture(String path) async {
+    // модель правят и без сеанса агента, тогда папка — та, куда он сохраняет
+    final folder = (await _dir()).path;
+    final (real, inside) = await _resolve(File(path).isAbsolute ? path : '$folder${Platform.pathSeparator}$path', folder);
+    if (!inside && !{'once', 'always'}.contains(await _confirm('Агент хочет открыть картинку', real))) {
+      throw StateError('Пользователь не разрешил открыть файл');
+    }
+    final f = File(real);
+    if (!await f.exists()) throw StateError('Нет файла $real');
+    if (await f.length() > 64 << 20) throw StateError('Файл больше 64 МБ');
+    return f.readAsBytes();
+  }
 
   @override
   Future<Json> readTextFile(Json p) async {

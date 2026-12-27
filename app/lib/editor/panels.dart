@@ -935,6 +935,10 @@ class AdaptivePanel extends StatelessWidget {
         ],
         if (c.editablePattern != null) cmds.editPattern,
         if (c.selectedPattern != null) cmds.unlinkPattern,
+        if (c.selectedPicture != null) ...[
+          cmds.editPicture,
+          cmds.unlinkPicture,
+        ],
         cmds.skMove,
         cmds.skOffset,
         cmds.delete,
@@ -1607,15 +1611,44 @@ class _OperationPanelState extends State<OperationPanel> {
                       ),
                     // каждый показанный чертёж — сворачиваемый список его
                     // областей; область другого чертежа переводит операцию
-                    for (final (f, regions) in c.sketchRegions)
+                    for (final (f, regions) in c.sketchRegions) ...[
+                      for (final (i, pic)
+                          in EditorController.picturesIn(regions).indexed)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilterChip(
+                            key: ValueKey('picture.${f.id}.$pic'),
+                            avatar: const Icon(Icons.image_outlined, size: 16),
+                            showCheckmark: false,
+                            label: Text(
+                              EditorController.picturesIn(regions).length > 1
+                                  ? 'Картинка ${i + 1} целиком'
+                                  : 'Вся картинка',
+                            ),
+                            selected:
+                                f.id == op.sketchId &&
+                                op.profiles.contains(
+                                  EditorController.pictureRef(f.id, pic),
+                                ),
+                            onSelected: (_) => c.pickOperationRegion(
+                              f.id,
+                              EditorController.pictureRef(f.id, pic),
+                            ),
+                          ),
+                        ),
                       RegionList(
                         key: ValueKey('regions.${f.id}'),
                         name: f.name,
                         regions: regions,
-                        selected: f.id == op.sketchId ? op.profiles : const {},
-                        initiallyOpen: f.id == op.sketchId,
+                        selected: f.id == op.sketchId
+                            ? c.regionIds(f.id, op.profiles)
+                            : const {},
+                        // у картинки областей сотни: список по желанию
+                        initiallyOpen:
+                            f.id == op.sketchId && regions.length <= 40,
                         onTap: (id) => c.pickOperationRegion(f.id, id),
                       ),
+                    ],
                     if (c.sketchRegions.isEmpty && op.faceProfiles.isEmpty)
                       Text(
                         'Нажмите «Контур» и коснитесь замкнутой области любого чертежа или плоской грани тела',
@@ -3210,6 +3243,20 @@ class _SpecFields extends StatelessWidget {
                 value: '${v[f.key] ?? f.def ?? ''}',
                 onChanged: (x) => c.setSpecValue(f.key, x),
               ),
+            ),
+          );
+        case FieldKind.hidden:
+          break;
+        case FieldKind.share:
+          final share = (v[f.key] as num? ?? f.def as num? ?? 1).toDouble();
+          out.add(PanelLabel('${f.label}: ${(share * 100).round()} %'));
+          out.add(
+            Slider(
+              key: ValueKey('spec-${f.key}'),
+              value: share.clamp(0.05, 1),
+              min: 0.05,
+              onChanged: (x) =>
+                  c.setSpecValue(f.key, (x * 100).round() / 100),
             ),
           );
         case FieldKind.toggle:

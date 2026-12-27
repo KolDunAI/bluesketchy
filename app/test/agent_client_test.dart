@@ -352,7 +352,7 @@ void main() {
     q.headers.set('authorization', '${((srv['headers'] as List).single as Map)['value']}');
     q.add(utf8.encode(jsonEncode({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})));
     final res = await utf8.decodeStream(await q.close());
-    expect(((jsonDecode(res) as Map)['result'] as Map)['tools'], hasLength(20));
+    expect(((jsonDecode(res) as Map)['result'] as Map)['tools'], hasLength(21));
     http.close(force: true);
     await tablet.detach(e);
     tablet.dispose();

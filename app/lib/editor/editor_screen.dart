@@ -24,6 +24,7 @@ import '../export/stl_dialog.dart';
 import '../export/model_thumbnail.dart';
 import '../state/app_settings.dart';
 import '../state/editor_controller.dart';
+import '../picture/picture_dialog.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import '../widgets/glass_dialog.dart';
@@ -726,6 +727,10 @@ class _EditorScreenState extends State<EditorScreen>
           c.mode == EditorMode.model ? _openDrawing() : widget.onExport(c),
       onExportStl: () => showStlExport(context, c),
       onExport3mf: () => show3mfExport(context, c),
+      onPicture: (id) => importPicture(context, c, id).then((ok) {
+        if (ok && id == 0 && mounted) _fit();
+      }),
+      onImage: () => placeImage(context, c),
       onModelText: () => showModelText(context, c),
       onProjectFile: _saveProjectFile,
       onShortcuts: _showShortcuts,
@@ -909,6 +914,10 @@ class _EditorScreenState extends State<EditorScreen>
             onHoverSketch: c.setHoverSketch,
             onOpenSketch: c.openSketchById,
             handles: c.opHandles,
+            images: [
+              for (final im in c.placedImages)
+                if (c.pictures.image(im.source) case final pic?) (im, pic),
+            ],
             onHandle: c.dragHandle,
           );
 

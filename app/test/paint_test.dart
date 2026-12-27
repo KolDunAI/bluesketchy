@@ -48,6 +48,7 @@ Widget shot(EditorController c, Brightness b) {
 
 class _Host implements ModelToolHost {
   _Host(this.core, this.doc, this.dir);
+  @override
   final FfiCore core;
   @override
   CoreDocument? doc;
@@ -62,6 +63,8 @@ class _Host implements ModelToolHost {
   void afterEdit() {}
   @override
   Future<String> outputDir() async => dir.path;
+  @override
+  Future<Uint8List> readPicture(String path) => File(path).readAsBytes();
 }
 
 /// Прямоугольник 10 × 20 × [h] с основанием на z = 0, операция «box».

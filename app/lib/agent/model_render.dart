@@ -530,7 +530,7 @@ Future<Uint8List> renderSketchPng(
   }
   if (labels != 'none') {
     for (final MapEntry(key: e, value: l) in curves.entries) {
-      if (l.isEmpty) continue;
+      if (l.isEmpty || e.picture) continue;
       final m = l.length == 2 ? (l[0] + l[1]) * 0.5 : l[l.length ~/ 2];
       tags.tag('#${e.id}', at(m), const ui.Color(0xFF3B4654), px: 11);
     }

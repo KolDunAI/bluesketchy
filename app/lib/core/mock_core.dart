@@ -1013,6 +1013,9 @@ class MockDocument implements CoreDocument {
   @override
   void setThumbnailPng(Uint8List png) => _s.thumbnail = base64Encode(png);
 
+  @override
+  List<PlacedImage> images({Map<String, Object?>? params, int feature = 0}) => const [];
+
   static final _entryName = RegExp(r'^(drawings|sections|ui)/[^\\]+$');
 
   @override
@@ -1292,6 +1295,14 @@ class MockSketchSession implements SketchSession {
   _SketchData? _dragStart;
   List<int> _dragIds = const [];
   Vec2 _dragFrom = Vec2.zero;
+
+  @override
+  List<SketchPicture> pictures() => const [];
+  @override
+  int setPicture(CorePicture picture, Map<String, Object?> options, {int replace = 0}) =>
+      _err(CoreStatus.internal, 'Картинки работают только с настоящим ядром');
+  @override
+  void unlinkPicture(int id) {}
 
   @override
   int get featureId => _f.id;
@@ -2246,6 +2257,11 @@ class MockCore implements BlueSketchCore {
   void _emit(CoreEventKind k, int doc, int a, int b) {
     if (!_events.isClosed) _events.add(CoreEvent(k, doc, a, b));
   }
+
+  @override
+  CorePicture openSvg(Uint8List text) => _err(CoreStatus.internal, 'Картинки работают только с настоящим ядром');
+  @override
+  CorePicture openPixels(Uint8List rgba, int width, int height) => openSvg(rgba);
 
   @override
   int get apiVersion => 100;

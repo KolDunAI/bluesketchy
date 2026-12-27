@@ -23,6 +23,11 @@ const kModelGuide = r'''
 5. render_model — картинка 3D (labels="faces"/"edges" подписывает грани/рёбра и даёт их ссылки).
 6. fillet / chamfer / shell / hole … по ссылкам на рёбра и грани. Проверять status операций.
 
+## Картинки
+insert_picture: фото или SVG становится контурами чертежа. Силуэт целиком — part "outer", только детали внутри —
+"inner", трафарет — frame (пластина с вырезом). Если pieces > 1, включи bridges {"auto": true, "width": 1.5}, иначе
+деталь распадётся. Дальше extrude с "profiles": [profile из ответа]. as_reference — фото на плоскости как образец.
+
 ## Операции (add_feature type → params). Не переданные поля = по умолчанию.
 - sketch {"plane": ref}  (лучше create_sketch)
 - extrude {"profiles":[ref], "direction":"one|symmetric|two", "extent":"distance|through_all|to",
