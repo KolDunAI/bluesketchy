@@ -47,6 +47,11 @@ const kModelGuide = r'''
 - pattern_path, mirror_body {"bodies":[...], "plane":ref, "operation"}, sweep {"profiles","path"},
   loft {"profiles":[по порядку], "ruled", "closed"}, pipe {"path","diameter","inner_diameter"},
   coil, draft, offset_face, thicken, scale_body, split_body {"body","tool"}, delete_body {"bodies"}
+- shadow_cut {"bodies":[...], "light": ref источника (feature:<id>) или точки, "profiles":[области одного чертежа на стене],
+  "area":"shadow|light" (выбранное станет тенью или светом), "keep_bottom|top|left|right|front|back": отступ от края тела,
+  "loose":"bridge|remove|keep", "bridge_width", "overhangs":"supports|bridges|none", "support_gap":"0.2 mm",
+  "overhang_angle", "bridge_span", "print_up": ось, "print_flip"} — вырез в теле, чтобы тень от света повторила рисунок;
+  поддержки печати получаются отдельным телом
 Ссылки: body:<id> (id тела = id операции, создавшей его; join/cut сохраняют id цели),
 face:<body>/<имя>, edge:<body>/<имя>, vertex:<body>/<имя>, sketch:<id>/region:... (профиль),
 sketch:<id>/<entity id> (отрезок скетча как ось), origin/x|y|z, origin/xy|xz|yz, feature:<id>.

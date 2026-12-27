@@ -3181,11 +3181,31 @@ class _SpecFields extends StatelessWidget {
     final v = op.values;
     final act = op.activePick;
     final out = <Widget>[];
+    Widget? left; // поле в половину ширины, ждущее пару
+    void half(Widget w) {
+      final l = left;
+      if (l == null) {
+        left = w;
+        return;
+      }
+      left = null;
+      out.add(
+        Row(
+          children: [
+            Expanded(child: l),
+            const SizedBox(width: 6),
+            Expanded(child: w),
+          ],
+        ),
+      );
+    }
+
     for (final f in op.spec!.fields) {
       if (!f.active(v)) continue;
+      if (f.section != null) out.add(PanelLabel(f.section!));
       switch (f.kind) {
         case FieldKind.length || FieldKind.angle || FieldKind.number:
-          out.add(
+          (f.half ? half : out.add)(
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: AngleField(
@@ -3318,6 +3338,20 @@ class _SpecFields extends StatelessWidget {
               ),
             ),
           );
+          final all = f.oneSketch ? c.allRegionsSketch(f) : null;
+          if (all != null && list.length < all.profiles.length) {
+            out.add(
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: ValueKey('spec-${f.key}-all'),
+                  onPressed: () => c.pickAllRegions(f),
+                  icon: const Icon(Icons.select_all, size: 16),
+                  label: Text('Все области (${all.profiles.length})'),
+                ),
+              ),
+            );
+          }
           if (f.isList && list.isNotEmpty) {
             out.add(
               Align(
@@ -3338,11 +3372,14 @@ class _SpecFields extends StatelessWidget {
                 spacing: 4,
                 runSpacing: 4,
                 children: [
-                  for (final (r, l) in c.datumChoices(switch (f.kind) {
-                    FieldKind.plane => DatumSlot.plane,
-                    FieldKind.point => DatumSlot.point,
-                    _ => DatumSlot.axis,
-                  }))
+                  for (final (r, l) in [
+                    if (f.lights) ...c.lightChoices,
+                    ...c.datumChoices(switch (f.kind) {
+                      FieldKind.plane => DatumSlot.plane,
+                      FieldKind.point => DatumSlot.point,
+                      _ => DatumSlot.axis,
+                    }),
+                  ])
                     ChoiceChip(
                       label: Text(l),
                       selected: val == r,

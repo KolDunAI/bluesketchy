@@ -105,9 +105,7 @@
 #include <gp_Trsf.hxx>
 #include <gp_Pnt2d.hxx>
 
-#include <chrono>
 #include <cmath>
-#include <cstdlib>
 #include <algorithm>
 #include <array>
 #include <map>

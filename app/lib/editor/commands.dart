@@ -1149,6 +1149,12 @@ class EditorCommands {
       spec(FeatureType.coil, 'coil', 'Пружина', TablerIcons.spiral);
   Command get pipe =>
       spec(FeatureType.pipe, 'pipe', 'Труба', TablerIcons.route);
+  Command get shadowCut => spec(
+    FeatureType.shadowCut,
+    'shadowCut',
+    'Вырез тенью',
+    TablerIcons.shadow,
+  );
 
   Command datumMode(DatumMode m) => Command(
     id: 'datum.${m.type.name}.${m.mode}${m.mode == 'angle' && m.slots.length == 1 ? '.edge' : ''}',
@@ -1565,6 +1571,15 @@ class EditorCommands {
             e(st('align', 'Выровнять', TablerIcons.layout_align_left)),
           ]),
           MenuSection([e(paint)]),
+        ],
+      ),
+      CommandGroup.ribbon(
+        'Свет',
+        TablerIcons.bulb,
+        tab: 'Тело',
+        featured: [shadowCut],
+        sections: [
+          MenuSection([e(shadowCut)]),
         ],
       ),
       CommandGroup.ribbon(

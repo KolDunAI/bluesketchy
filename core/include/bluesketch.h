@@ -38,7 +38,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 
 #define BS_API_VERSION_MAJOR 0
-#define BS_API_VERSION_MINOR 31
+#define BS_API_VERSION_MINOR 32
 #define BS_API_VERSION_PATCH 0
 /* major*10000 + minor*100 + patch */
 BS_API int32_t bs_api_version(void);

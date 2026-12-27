@@ -312,11 +312,6 @@ static TopoDS_Shape scFin(const gp_Pnt& p, const gp_Pnt& q, const gp_Pnt& throug
 
 bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) override {
   try {
-    auto T0 = std::chrono::steady_clock::now();
-    auto lap = [&](const char* n) {
-      if (std::getenv("BS_SC_TIME"))
-        std::fprintf(stderr, "%s %.2fs\n", n, std::chrono::duration<double>(std::chrono::steady_clock::now() - T0).count());
-    };
     const TopoDS_Shape& body = S(in.body);
     const Frame& fr = in.plane;
     const gp_Pnt L(in.light[0], in.light[1], in.light[2]);
@@ -382,7 +377,6 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
     double s0 = std::clamp(0.9 * D / R, 1e-4, 0.5 * s1);
     std::vector<std::pair<TopoDS_Shape, std::string>> coneNames;
     TopoDS_Shape cone = scCone(area, L, s0, s1, O(in.faces).edgeTags, in.tag + ".s:", &coneNames);
-    lap("cone");
 
     // One intersection of body, cone and cutting zone gives both the rest and the waste.
     BOPAlgo_CellsBuilder cb;
@@ -421,7 +415,6 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
     cb.AddToResult(waste, none, 2);
     cb.RemoveInternalBoundaries();
     TopoDS_Shape gone = scCompound(scSolids(cb.Shape()));
-    lap("cut");
     const double vBody = solidVolume(body), vGone = std::max(0.0, solidVolume(gone));
     out->removed = vGone;
     if (vGone < 1e-6) {
@@ -542,7 +535,6 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
     } else if (solids.size() > whole) {
       out->loose = (int)(solids.size() - whole);
     }
-    lap("loose");
 
     // ---- overhangs
     if (in.hang != ShadowCutIn::Ignore) {
@@ -553,7 +545,6 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
       auto look = [&] { return overhang::find(scTris(S(cut)), scTris(gone), ax, opt); };
       auto spots = look();
       out->hanging = (int)spots.size();
-      lap("overhangs");
       auto world = [&](double a, double b, double c) {
         auto p = ax.from({a, b, c});
         return gp_Pnt(p[0], p[1], p[2]);
@@ -638,7 +629,6 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
           out->supportCount = (int)parts.size();
         }
       }
-      lap("supports");
     }
     out->body = cut;
     return true;

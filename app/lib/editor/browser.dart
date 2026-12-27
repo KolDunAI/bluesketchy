@@ -494,6 +494,8 @@ class _BrowserPanelState extends State<BrowserPanel> {
   FeatureType.hole => (TablerIcons.circle_dot, 'Отверстие'),
   FeatureType.coil => (TablerIcons.spiral, 'Пружина'),
   FeatureType.pipe => (TablerIcons.route, 'Труба'),
+  FeatureType.light => (TablerIcons.bulb, 'Источник света'),
+  FeatureType.shadowCut => (TablerIcons.shadow, 'Вырез тенью'),
 };
 
 class _Row extends StatelessWidget {

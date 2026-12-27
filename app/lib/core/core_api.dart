@@ -242,7 +242,11 @@ enum FeatureType {
   loft,
   hole,
   coil,
-  pipe;
+  pipe,
+  // 0.31
+  light,
+  // 0.32
+  shadowCut('shadow_cut');
 
   const FeatureType([this._wire]);
   final String? _wire;
