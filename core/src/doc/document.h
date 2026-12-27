@@ -123,7 +123,11 @@ class Document {
   // ---- painting (rules: docs/ffi-api.md, "Покраска"); one undo step
   Status setPaint(const json& rules);
   json paintJson();
-  std::shared_ptr<const paint::Resolved> resolvedPaint() const;  // call under mu
+  // Call under mu. References are looked up in `base`, vertices in `points`.
+  std::shared_ptr<const paint::Resolved> resolvedPaint(const Scene& base, const std::map<std::string, double>& points) const;
+  std::shared_ptr<const paint::Resolved> resolvedPaint();  // against the last computed model
+  // Distance between two references: "body:", "face:", "edge:", "vertex:".
+  Status distance(const std::string& a, const std::string& b, double* out);
 
   // ---- params (one undo step each)
   Status paramAdd(const std::string& name, const std::string& expr, const std::string& comment, int64_t* out);
@@ -182,6 +186,8 @@ class Document {
   // Serializes saves of this document (one temp file, newest snapshot last).
   std::mutex saveMu;
   // Sketch plane: last computed frame, or resolved now for datum planes.
+  Status numericParams(const std::string& type, const json& in, int64_t replaceId, json* out);
+  Status pictures(const json& extra, int64_t extraId, json* out);
   bool sketchFrame(int64_t featureId, Frame* out, std::string* err) const;
 
   // ---- background jobs: fn runs on its own thread, returns a bs_status.
@@ -272,6 +278,7 @@ class Document {
   std::shared_ptr<const Scene> baseScene_;  // last recompute
   std::vector<std::shared_ptr<const BodyMesh>> overlay_;
   std::shared_ptr<const paint::Resolved> paintNow_;  // sceneMu_
+  std::map<std::string, double> paintPoints_;        // z of the vertices used by rules; sceneMu_
   struct PaintedMesh {
     std::shared_ptr<const BodyMesh> src, out;  // out == nullptr: nothing painted
     std::string key;

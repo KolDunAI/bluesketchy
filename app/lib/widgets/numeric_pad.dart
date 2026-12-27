@@ -114,7 +114,16 @@ class _NumericPadState extends State<NumericPad> {
                           ? SemanticColors.warning
                           : p.glassBorder),
                 ),
-                child: TextField(
+                // протяжка по полю влево/вправо меняет число
+                child: ScrubArea(
+                  overField: true,
+                  value: () => _c.text,
+                  angle: widget.dim == ValueDim.angle,
+                  onChanged: (v) => _c.value = TextEditingValue(
+                    text: v,
+                    selection: TextSelection.collapsed(offset: v.length),
+                  ),
+                  child: TextField(
                   controller: _c,
                   focusNode: _focus,
                   // системная клавиатура: выражения, имена параметров, единицы
@@ -132,18 +141,10 @@ class _NumericPadState extends State<NumericPad> {
                   decoration: InputDecoration(
                     border: InputBorder.none,
                     isDense: true,
-                    // протяжка ручки влево/вправо меняет число
-                    suffixIcon: ScrubHandle(
-                      value: () => _c.text,
-                      color: p.textMuted,
-                      angle: widget.dim == ValueDim.angle,
-                      onChanged: (v) => _c.value = TextEditingValue(
-                        text: v,
-                        selection: TextSelection.collapsed(offset: v.length),
-                      ),
-                    ),
+                    suffixIcon: Icon(Icons.swap_horiz, size: 20, color: p.textMuted),
                   ),
                   onSubmitted: (_) => _submit(),
+                ),
                 ),
               ),
               Padding(

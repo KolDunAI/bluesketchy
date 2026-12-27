@@ -13,6 +13,9 @@ import 'package:bluesketch/core/core_api.dart';
 import 'package:bluesketch/core/ffi_core.dart';
 import 'package:bluesketch/editor/editor_screen.dart';
 import 'package:bluesketch/editor/paint_panel.dart';
+import 'package:bluesketch/editor/value_field.dart';
+import 'package:bluesketch/state/geo_pick.dart';
+import 'package:bluesketch/state/op_specs.dart';
 import 'package:bluesketch/theme/app_theme.dart';
 import 'package:bluesketch/theme/palette.dart';
 import 'package:bluesketch/widgets/glass.dart';
@@ -21,6 +24,7 @@ import 'package:bluesketch/model/model_view.dart';
 import 'package:bluesketch/state/app_settings.dart';
 import 'package:bluesketch/state/editor_controller.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -324,6 +328,32 @@ void main() {
     expect(c.paintRules.last.to, isNull);
     expect(c.paintRules, hasLength(4));
     expect(find.textContaining('Смен материала'), findsOneWidget);
+    // протяжка по полю меняет число: мышью и пальцем, в любом месте поля
+    final from = find.widgetWithText(TextField, 'От, мм');
+    final to = find.widgetWithText(TextField, 'До, мм');
+    String text(Finder f) => t.widget<TextField>(f).controller!.text;
+    await t.ensureVisible(from);
+    await t.pumpAndSettle();
+    await t.drag(from, const Offset(40, 0), kind: PointerDeviceKind.mouse);
+    await t.pumpAndSettle();
+    expect(double.parse(text(from)), inInclusiveRange(4.5, 5.0));
+    await t.enterText(from, '4');
+    await t.drag(from, const Offset(-60, 0));
+    await t.pumpAndSettle();
+    expect(double.parse(text(from)), inInclusiveRange(2.5, 3.5));
+    // пустое «До» начинается с верха модели (10 мм)
+    await t.drag(to, const Offset(-60, 0));
+    await t.pumpAndSettle();
+    expect(double.parse(text(to)), inInclusiveRange(1, 9.9));
+    // касание по-прежнему ставит курсор, формула не трогается
+    await t.tap(to);
+    await t.pumpAndSettle();
+    expect(t.widget<EditableText>(find.descendant(of: to, matching: find.byType(EditableText))).focusNode.hasFocus, isTrue);
+    await t.enterText(to, 'h/2');
+    await t.drag(to, const Offset(60, 0));
+    await t.pumpAndSettle();
+    expect(text(to), 'h/2');
+    await t.enterText(to, '');
     // ошибка формулы видна, правила прежние
     await t.enterText(find.widgetWithText(TextField, 'От, мм'), 'нет_такого');
     await tap(apply);
@@ -340,6 +370,85 @@ void main() {
     expect(c.painting, isFalse);
     expect(find.byType(PaintPanel), findsNothing);
     expect(t.takeException(), isNull);
+    c.dispose();
+  }, skip: skip);
+
+  testWidgets('высота: от грани до точки, на расстояние, правка правила', (t) async {
+    t.view.physicalSize = const Size(1280, 1300);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final d = core!.newDocument(name: 'Диапазон');
+    final id = _box(d, '10 mm');
+    final c = editor(d);
+    await t.pumpWidget(host(c, AppSettings.memory()));
+    await settle(t, c);
+    c.startPainting(kind: PaintKind.height);
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await t.ensureVisible(f);
+      await t.pumpAndSettle();
+      await t.tap(f);
+      await settle(t, c);
+    }
+
+    ModelPick face(double z) {
+      final s = c.scene!;
+      for (var f = 0; f < s.bodies[0].nFaces; f++) {
+        final i = s.faceInfo(0, f);
+        if (i.planar && i.normal![2].abs() > .99 && (i.origin![2] - z).abs() < 1e-6) {
+          return ModelPick(PickKind.face, id, 0, f, s.faceRef(0, f));
+        }
+      }
+      throw StateError('нет грани $z');
+    }
+
+    final apply = find.byKey(const ValueKey('paint-apply'));
+    await tap(find.byKey(const ValueKey('paint-pick-from')));
+    expect(find.byType(GeoPickBar), findsOneWidget);
+    c.pickInModel(face(0));
+    await t.pumpAndSettle();
+    expect(find.byType(GeoPickBar), findsNothing);
+    expect(c.highlighted.single.ref, face(0).ref);
+    // точка: кандидаты — вершины тела
+    await tap(find.byKey(const ValueKey('paint-pick-to')));
+    await tap(find.byKey(const ValueKey('geo-point')));
+    expect(c.pickFaces, isFalse);
+    c.pickAxis(c.axisCandidates.firstWhere((l) => l.ref.startsWith('vertex:') && l.a[2] > 9));
+    await t.pumpAndSettle();
+    await tap(apply);
+    expect(c.message, isNull);
+    expect((c.paintRules.single.fromValue, c.paintRules.single.toValue), (0.0, 10.0));
+    // правило открывается в полях и меняется на месте
+    await tap(find.textContaining('От грани'));
+    await tap(find.text('На расстояние'));
+    await tap(apply);
+    expect(find.text('Введите расстояние'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Расстояние, мм'), '3');
+    await tap(apply);
+    expect((c.paintRules.single.fromValue, c.paintRules.single.toValue), (0.0, 3.0));
+    // Esc отменяет только выбор
+    await tap(find.byKey(const ValueKey('paint-pick-from')));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(c.geoPick, isNull);
+    expect(c.painting, isTrue);
+    c.stopPainting();
+
+    // то же поле в операции: расстояние между двумя гранями
+    c.startSpec(OpSpec.of(FeatureType.primitive)!);
+    await t.pumpAndSettle();
+    final width = find.byKey(const ValueKey('spec-width'));
+    await tap(find.descendant(of: width, matching: find.byIcon(Icons.straighten)));
+    c.setGeoKind(GeoKind.face);
+    c.pickInModel(face(0));
+    c.pickInModel(face(10));
+    await t.pumpAndSettle();
+    expect(c.operation!.values['width'], '10 mm');
+    await t.drag(width, const Offset(-60, 0));
+    await t.pumpAndSettle();
+    expect(c.operation!.values['width'], isNot('10 mm'));
+    expect(t.takeException(), isNull);
+    c.cancelOperation();
     c.dispose();
   }, skip: skip);
 
@@ -377,12 +486,6 @@ void main() {
           _box(d, '3 mm');
         }
         await _ready(d);
-        d.setPaint(const [
-          PaintRule.all(0xF5F5F2),
-          PaintRule.height('1.8', '2.4', 0x16181C),
-          PaintRule.height('2.4', null, 0xC0C5CC),
-        ]);
-        await _ready(d);
       });
       final c = editor(d);
       final key = GlobalKey();
@@ -390,12 +493,36 @@ void main() {
       await settle(t, c);
       c.startPainting(kind: PaintKind.height);
       await settle(t, c);
+      // «от» — тело, «до» ждёт выбора: полоса выбора тоже должна поместиться
+      Future<void> pick(String k) async {
+        await t.ensureVisible(find.byKey(ValueKey(k)));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(ValueKey(k)));
+        await settle(t, c);
+      }
+
+      c.setPaint(const [
+        PaintRule.all(0xF5F5F2),
+        PaintRule.height('1.8', '2.4', 0x16181C),
+        PaintRule.height('2.4', null, 0xC0C5CC),
+      ]);
+      await settle(t, c);
+      await pick('paint-pick-from');
+      c.setGeoKind(GeoKind.object);
+      c.pickInModel(ModelPick(PickKind.face, c.scene!.bodies[0].bodyId, 0, 0, c.scene!.faceRef(0, 0)));
+      await settle(t, c);
+      await pick('paint-pick-to');
       for (var i = 0; i < 6; i++) {
         await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
         await t.pump(const Duration(milliseconds: 60));
       }
       expect(t.takeException(), isNull);
+      // на телефоне окно на время выбора спрятано
+      expect(find.byType(PaintPanel), name == 'phone' ? findsNothing : findsOneWidget);
+      c.cancelGeoPick();
+      await settle(t, c);
       expect(find.byType(PaintPanel), findsOneWidget);
+      expect(t.takeException(), isNull);
       if (out != null) {
         await t.runAsync(() async {
           final im = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);

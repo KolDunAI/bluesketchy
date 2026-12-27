@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,6 +40,11 @@ int surfaceRule(const Resolved& r, int64_t body, const std::string& faceName);
 int volumeRule(const Resolved& r, int64_t body, double z);
 // Does a rule have any effect on this body?
 bool matchesBody(const Rule& r, const BodyMesh& m);
+
+// Lowest and highest z of what a reference points at: "body:", "face:" (all
+// pieces of a split face), "edge:", "feature:" (point or level plane),
+// "origin", "origin/xy", or a vertex listed in `points`. False if it is gone.
+bool refHeights(const Scene& base, const std::map<std::string, double>& points, const std::string& ref, double z[2]);
 
 // Cut heights that matter for a body, ascending.
 std::vector<double> cutHeights(const Resolved& r, double zmin, double zmax);

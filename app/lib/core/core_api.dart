@@ -1383,6 +1383,9 @@ abstract class CoreDocument {
   /// Правила покраски (0.30).
   List<PaintRule> paint();
 
+  /// Расстояние в мм между `body:`, `face:`, `edge:`, `vertex:` (0.31).
+  double distance(String refA, String refB);
+
   /// Заменить все правила, один шаг отмены.
   void setPaint(List<PaintRule> rules);
 

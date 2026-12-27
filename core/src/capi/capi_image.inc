@@ -1,4 +1,4 @@
-// Pictures -> sketch contours (0.32). Included by capi.cpp inside extern "C": uses its helpers.
+// Pictures -> sketch contours (0.33). Included by capi.cpp inside extern "C": uses its helpers.
 
 static int32_t traceImage(bs_image* im, const char* options, json* oj, img::Result* out) {
   if (!im) return fail(BS_ERR_INVALID_ARG, "image == NULL");
@@ -50,6 +50,15 @@ BS_API int32_t bs_sk_picture_set(bs_sketch* sk, bs_image* im, const char* option
     json res;
     if (Status st = s.setPicture(r, oj, im->img->width(), im->img->height(), replace, &res); !st.ok()) return fail(st);
     return out ? outJson(res, out) : ok();
+  });
+}
+BS_API int32_t bs_doc_images_json(bs_doc* doc, const char* extra, int64_t feature, char** out) {
+  json e;
+  if (!parseJson(extra, &e)) return BS_ERR_PARSE;
+  return withDoc(doc, [&](Document& d) {
+    json r;
+    Status st = d.pictures(e, feature, &r);
+    return st.ok() ? outJson(r, out) : fail(st);
   });
 }
 BS_API int32_t bs_sk_pictures_json(bs_sketch* sk, char** out) {

@@ -298,3 +298,32 @@ TEST_CASE("sketch: a nearly straight arc does not blur the regions") {
   REQUIRE(f.sk.addArc(0, 1e4 + 5, 1e4, -kPi / 2 - 1e-3, -kPi / 2 + 1e-3, &id).ok());
   CHECK(f.sk.regions().size() == 1);
 }
+
+TEST_CASE("picture: a photo on a plane") {
+  bs_doc* d = bs_doc_new(nullptr);
+  int64_t plane, id;
+  char* p;
+  REQUIRE(bs_feature_add(d, "plane", R"({"mode":"offset","refs":["origin/xy"],"offset":"10 mm"})", &plane) == BS_OK);
+  const std::string on = "\"plane\":\"feature:" + std::to_string(plane) + "\"";
+  REQUIRE(bs_doc_images_json(d, ("{" + on + R"(,"width":"80 mm","aspect":2})").c_str(), 0, &p) == BS_OK);  // being placed
+  json r = take(p);
+  REQUIRE(r.size() == 1);
+  CHECK(r[0]["o"] == json({0.0, 0.0, 10.0}));
+  CHECK(r[0]["height"].get<double>() == doctest::Approx(40));
+  REQUIRE(bs_feature_add(d, "image", ("{" + on + R"(,"width":"80 mm","x":"5 mm","angle":"90 deg","source":"ui/pictures/a"})").c_str(), &id) == BS_OK);
+  auto stored = [&] {
+    REQUIRE(bs_doc_images_json(d, nullptr, 0, &p) == BS_OK);
+    return take(p);
+  };
+  r = stored();
+  REQUIRE(r.size() == 1);
+  CHECK(r[0]["id"] == id);
+  CHECK(r[0]["source"] == "ui/pictures/a");
+  CHECK(r[0]["o"][0].get<double>() == doctest::Approx(5));
+  CHECK(r[0]["x"][1].get<double>() == doctest::Approx(1));
+  REQUIRE(bs_doc_images_json(d, R"({"width":"20 mm"})", id, &p) == BS_OK);  // being edited
+  CHECK(take(p)[0]["width"].get<double>() == doctest::Approx(20));
+  REQUIRE(bs_doc_undo(d) == BS_OK);
+  CHECK(stored().empty());
+  bs_doc_close(d);
+}
