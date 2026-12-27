@@ -1200,6 +1200,10 @@ class ModelViewState extends State<ModelView> {
                                 ? GpuEdgeStyle(
                                     color: Colors.white.withValues(alpha: 0.95),
                                     selected: BlueprintColors.selected,
+                                    smooth: Colors.white.withValues(
+                                      alpha: _kSmoothAlpha,
+                                    ),
+                                    smoothWidth: _kSmoothWidth,
                                     hidden:
                                         widget.showHiddenEdges ||
                                             (widget.display !=
@@ -2077,6 +2081,24 @@ class ScenePainter extends CustomPainter {
           ..strokeWidth = 1.2,
       );
     }
+    if (!preview) {
+      final smooth = <Offset>[];
+      _smoothParts(b, camera, center, zb, smooth);
+      // одним контуром: полупрозрачные отрезки не темнят друг друга в стыках
+      final path = Path();
+      for (var i = 0; i + 1 < smooth.length; i += 2) {
+        final a = smooth[i], c = smooth[i + 1];
+        if (i == 0 || smooth[i - 1] != a) path.moveTo(a.dx, a.dy);
+        path.lineTo(c.dx, c.dy);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = Colors.white.withValues(alpha: _kSmoothAlpha)
+          ..strokeWidth = _kSmoothWidth,
+      );
+    }
     if (sel.isNotEmpty) {
       canvas.drawPoints(
         ui.PointMode.lines,
@@ -2370,6 +2392,42 @@ class ViewCubeButtons extends StatelessWidget {
   }
 }
 
+/// Границы скруглений: тоньше и прозрачнее рёбер, чтобы не спорить с ними.
+const _kSmoothAlpha = 0.45;
+const _kSmoothWidth = 1.2;
+
+/// Видимые куски границ скруглений тела [b] — пары точек в [out].
+void _smoothParts(
+  BodyMesh b,
+  Camera camera,
+  Offset center,
+  _DepthBuffer zb,
+  List<Offset> out,
+) {
+  final e = _SilEdges.of(b);
+  final p = e.pos;
+  for (final k in e.borders) {
+    final o = k * 6;
+    zb.visibleParts(
+      camera.project(p[o], p[o + 1], p[o + 2], center),
+      camera.project(p[o + 3], p[o + 4], p[o + 5], center),
+      out,
+      zb.silIncident(b, k),
+    );
+  }
+}
+
+/// Для тестов: видимые куски границ скруглений.
+List<Offset> debugSmoothParts(Scene s, Camera cam, Size size) {
+  final center = Offset(size.width / 2, size.height / 2);
+  final zb = _DepthBuffer.of(s, cam, center, size, const []);
+  final out = <Offset>[];
+  for (final b in s.bodies) {
+    _smoothParts(b, cam, center, zb, out);
+  }
+  return out;
+}
+
 /// Для тестов: видимые куски линий очерка тел.
 List<Offset> debugSilhouetteParts(Scene s, Camera cam, Size size) {
   final center = Offset(size.width / 2, size.height / 2);
@@ -2422,8 +2480,12 @@ void _silhouetteParts(
 /// (по мировым координатам — шов цилиндра тоже склеивается). Считаются
 /// один раз на сетку.
 class _SilEdges {
-  _SilEdges(this.count, this.pos, this.normals, this.tris);
+  _SilEdges(this.count, this.pos, this.normals, this.tris, this.borders);
   final int count;
+
+  /// Номера сторон на границе двух гладко сопряжённых граней (край
+  /// скругления): рисуются тонкой линией при любом повороте.
+  final Int32List borders;
 
   /// Концы стороны: x y z x y z.
   final Float32List pos;
@@ -2464,6 +2526,52 @@ class _SilEdges {
     }
     return (pos, nrm);
   }();
+
+  static final _border = Expando<Float32List>('smooth borders');
+
+  /// Отрезки границ скруглений — для видеокарты.
+  static Float32List smooth(BodyMesh b) => _border[b] ??= () {
+    final e = of(b);
+    return Float32List.fromList([
+      for (final k in e.borders) ...e.pos.sublist(k * 6, k * 6 + 6),
+    ]);
+  }();
+
+  /// Кривизна грани поперёк стороны (вершины [va], [vb] по [vid]) в
+  /// треугольнике [t]: поворот нормали на единицу длины.
+  static double _bend(BodyMesh b, Int32List vid, int t, int va, int vb) {
+    var ia = -1, ib = -1, ic = -1;
+    for (var j = 0; j < 3; j++) {
+      final i = b.indices[t * 3 + j];
+      if (vid[i] == va) {
+        ia = i;
+      } else if (vid[i] == vb) {
+        ib = i;
+      } else {
+        ic = i;
+      }
+    }
+    if (ia < 0 || ib < 0 || ic < 0) return 0;
+    final p = b.positions, n = b.normals;
+    var ee = 0.0, ec = 0.0;
+    for (var j = 0; j < 3; j++) {
+      final e = p[ib * 3 + j] - p[ia * 3 + j];
+      ee += e * e;
+      ec += e * (p[ic * 3 + j] - p[ia * 3 + j]);
+    }
+    if (ee == 0) return 0;
+    // от основания высоты к третьей вершине
+    final u = ec / ee;
+    var hh = 0.0, turn = 0.0;
+    for (var j = 0; j < 3; j++) {
+      final h =
+          p[ic * 3 + j] - p[ia * 3 + j] * (1 - u) - p[ib * 3 + j] * u;
+      final m = n[ic * 3 + j] - n[ia * 3 + j] * (1 - u) - n[ib * 3 + j] * u;
+      hh += h * h;
+      turn += h * m;
+    }
+    return hh == 0 ? 0 : turn / hh;
+  }
 
   static _SilEdges _build(BodyMesh b) {
     final topo = _MeshTopo.of(b);
@@ -2526,7 +2634,53 @@ class _SilEdges {
         nrm[k * 6 + 3 + j] = tn[t2 * 3 + j];
       }
     }
-    return _SilEdges(count, pos, nrm, topo.shared(ends));
+    int face(int t) => t < b.triFace.length ? b.triFace[t] : -1;
+    final borders = <int>[];
+    for (var k = 0; k < count; k++) {
+      if (face(pairs[k * 4]) == face(pairs[k * 4 + 1])) continue;
+      final o = k * 6;
+      double dot(int i, int j) =>
+          nrm[o + i] * nrm[o + j] +
+          nrm[o + i + 1] * nrm[o + j + 1] +
+          nrm[o + i + 2] * nrm[o + j + 2];
+      final d = dot(0, 3);
+      // плоская грань, разрезанная на части, — не граница скругления
+      if (d * d < dot(0, 0) * dot(3, 3) * 0.99999) borders.add(k);
+    }
+    // Одна поверхность, разрезанная на две грани (половины цилиндра), гнётся
+    // по обе стороны стыка одинаково — это не край скругления. Решаем на
+    // пару граней целиком, чтобы линия не рвалась на отдельных отрезках.
+    final bend = <(int, int), (double, double)>{};
+    (int, int) facePair(int k) {
+      final f = face(pairs[k * 4]), g = face(pairs[k * 4 + 1]);
+      return f < g ? (f, g) : (g, f);
+    }
+
+    for (final k in borders) {
+      final o = k * 6;
+      final ex = pos[o + 3] - pos[o],
+          ey = pos[o + 4] - pos[o + 1],
+          ez = pos[o + 5] - pos[o + 2];
+      final len = math.sqrt(ex * ex + ey * ey + ez * ez);
+      final c1 = _bend(b, vid, pairs[k * 4], ends[k * 2], ends[k * 2 + 1]);
+      final c2 = _bend(b, vid, pairs[k * 4 + 1], ends[k * 2], ends[k * 2 + 1]);
+      final (diff, most) = bend[facePair(k)] ?? (0.0, 0.0);
+      bend[facePair(k)] = (
+        diff + len * (c1 - c2).abs(),
+        most + len * math.max(c1.abs(), c2.abs()),
+      );
+    }
+    borders.removeWhere((k) {
+      final (diff, most) = bend[facePair(k)]!;
+      return diff <= most * 0.25;
+    });
+    return _SilEdges(
+      count,
+      pos,
+      nrm,
+      topo.shared(ends),
+      Int32List.fromList(borders),
+    );
   }
 }
 
@@ -3299,6 +3453,7 @@ Uint8List? gpuRasterFaces(FaceKey k) {
     fill: k.drawingFill,
     edges: k.edges,
     silhouettes: _SilEdges.curved,
+    smooth: _SilEdges.smooth,
     scale: c.scale,
   );
 }

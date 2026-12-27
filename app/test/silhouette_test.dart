@@ -178,4 +178,68 @@ void main() {
     expect(parts.take(3).expand((p) => p), isEmpty);
     expect(parts[3], hasLength(2));
   });
+
+  /// Полоса вдоль X из граней по профилю (y, z, номер грани); нормали — свои
+  /// у каждой точки профиля, поэтому стыки гладкие.
+  BodyMesh strip(List<(double, double)> prof, List<List<double>> nrm, List<int> f) {
+    final pos = <double>[], nor = <double>[], idx = <int>[], face = <int>[];
+    for (var i = 0; i + 1 < prof.length; i++) {
+      final a = pos.length ~/ 3;
+      for (final j in [i, i + 1]) {
+        for (final x in [0.0, 20.0]) {
+          pos.addAll([x, prof[j].$1, prof[j].$2]);
+          nor.addAll([0, nrm[j][0], nrm[j][1]]);
+        }
+      }
+      idx.addAll([a, a + 1, a + 3, a, a + 3, a + 2]);
+      face.addAll([f[i], f[i]]);
+    }
+    return BodyMesh(
+      bodyId: 1,
+      flags: 0,
+      colorRgba: 0x808080FF,
+      positions: Float32List.fromList(pos),
+      normals: Float32List.fromList(nor),
+      indices: Uint32List.fromList(idx),
+      triFace: Int32List.fromList(face),
+      edgePositions: Float32List(0),
+      segEdge: Int32List(0),
+      nFaces: 4,
+      nEdges: 0,
+      bboxMin: const [0, -20, -20],
+      bboxMax: const [20, 20, 20],
+    );
+  }
+
+  test('границы скругления видны, а разрез той же поверхности — нет', () {
+    // плоскость z = 10, скругление r = 5 из двух граней (1 и 2), стенка
+    final prof = <(double, double)>[(5, 10)], nrm = [
+      [0.0, 1.0],
+    ];
+    final face = <int>[0];
+    const n = 12;
+    for (var i = 0; i <= n; i++) {
+      final a = math.pi / 2 * i / n;
+      prof.add((-5 * math.sin(a), 5 + 5 * math.cos(a)));
+      nrm.add([-math.sin(a), math.cos(a)]);
+      face.add(i < n ~/ 2 ? 1 : (i < n ? 2 : 3));
+    }
+    prof.add((-5, 0));
+    nrm.add([-1, 0]);
+    const cam = Camera(yaw: 0, pitch: 0.7, target: [10, 0, 5], scale: 10);
+    final parts = debugSmoothParts(
+      _Scene([strip(prof, nrm, face)]),
+      cam,
+      const Size(600, 500),
+    );
+    // две линии по 20 мм: верх и низ скругления, без середины
+    var len = 0.0;
+    final ys = <int>{};
+    for (var i = 0; i + 1 < parts.length; i += 2) {
+      len += (parts[i + 1] - parts[i]).distance;
+      ys.add(parts[i].dy.round());
+    }
+    expect(ys, hasLength(2));
+    expect(len, closeTo(400, 8));
+  });
 }

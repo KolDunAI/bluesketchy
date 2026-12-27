@@ -286,6 +286,7 @@ class GpuView {
 
   final Expando<_GpuLines> _edgeLines = Expando('gpu edges');
   final Expando<_GpuLines> _silLines = Expando('gpu silhouettes');
+  final Expando<_GpuLines> _smoothLines = Expando('gpu smooth borders');
   late final Finalizer<int> _freeLines = Finalizer(_linesDestroy);
 
   _GpuLines? _lines(
@@ -364,6 +365,7 @@ class GpuView {
     Color? fill,
     GpuEdgeStyle? edges,
     (Float32List, Float32List)? Function(BodyMesh)? silhouettes,
+    Float32List Function(BodyMesh)? smooth,
     double scale = 1,
   }) {
     final out = Uint8List(w * h * 4);
@@ -377,6 +379,7 @@ class GpuView {
       fill: fill,
       edges: edges,
       silhouettes: silhouettes,
+      smooth: smooth,
       scale: scale,
       colorW: w,
       colorH: h,
@@ -418,6 +421,7 @@ class GpuView {
     Color? fill,
     GpuEdgeStyle? edges,
     (Float32List, Float32List)? Function(BodyMesh)? silhouettes,
+    Float32List Function(BodyMesh)? smooth,
     double scale = 1,
     Map<BodyMesh, int>? base,
     double cell = 2,
@@ -429,7 +433,7 @@ class GpuView {
     Int32List? ids,
   }) {
     final draws = <(int, int, int)>[];
-    final lines = <int>[];
+    final lines = <(int, _LineKind)>[];
     var dMin = double.infinity, dMax = -double.infinity;
     var next = 0;
     for (final b in scene.bodies) {
@@ -451,15 +455,20 @@ class GpuView {
       dMin = math.min(dMin, d - r);
       dMax = math.max(dMax, d + r);
       if (color != null && edges != null) {
+        // границы скруглений — первыми, под рёбрами
+        if (smooth != null && edges.smooth != null) {
+          final s = _lines(_smoothLines, b, smooth(b), null);
+          if (s != null) lines.add((s.handle, _LineKind.smooth));
+        }
         final e = _lines(_edgeLines, b, b.edgePositions, null);
         if (e != null) {
           _selectEdges(b, e, picks);
-          lines.add(e.handle);
+          lines.add((e.handle, _LineKind.edge));
         }
         final sil = silhouettes?.call(b);
         if (sil != null) {
           final s = _lines(_silLines, b, sil.$1, sil.$2);
-          if (s != null) lines.add(-s.handle); // очерк: без пунктира и выбора
+          if (s != null) lines.add((s.handle, _LineKind.silhouette));
         }
       }
     }
@@ -497,13 +506,17 @@ class GpuView {
     final st = edges;
     if (st != null) {
       for (var i = 0; i < lines.length; i++) {
-        final sil = lines[i] < 0;
+        final (handle, kind) = lines[i];
+        final thin = kind == _LineKind.smooth;
         ld[i]
-          ..lines = lines[i].abs()
-          ..color = _rgba(st.color)
+          ..lines = handle
+          ..color = _rgba(thin ? st.smooth! : st.color)
           ..sel = _rgba(st.selected)
-          ..hidden = sil || st.hidden == null ? 0 : _rgba(st.hidden!)
-          ..width = st.width
+          // пунктир и выбор — только у рёбер
+          ..hidden = kind != _LineKind.edge || st.hidden == null
+              ? 0
+              : _rgba(st.hidden!)
+          ..width = thin ? st.smoothWidth : st.width
           ..selWidth = st.selectedWidth
           ..hiddenWidth = st.hiddenWidth
           ..dash = st.dash
@@ -578,6 +591,8 @@ class GpuEdgeStyle {
     required this.color,
     required this.selected,
     this.hidden,
+    this.smooth,
+    this.smoothWidth = 1.2,
     this.width = 2.4,
     this.selectedWidth = 3.5,
     this.hiddenWidth = 1.2,
@@ -589,6 +604,10 @@ class GpuEdgeStyle {
 
   /// Невидимые рёбра пунктиром; null — не рисовать.
   final Color? hidden;
+
+  /// Границы скруглений (гладкие стыки граней); null — не рисовать.
+  final Color? smooth;
+  final double smoothWidth;
   final double width, selectedWidth, hiddenWidth, dash, gap;
 
   @override
@@ -597,11 +616,15 @@ class GpuEdgeStyle {
       other.color == color &&
       other.selected == selected &&
       other.hidden == hidden &&
+      other.smooth == smooth &&
+      other.smoothWidth == smoothWidth &&
       other.width == width;
 
   @override
-  int get hashCode => Object.hash(color, selected, hidden, width);
+  int get hashCode => Object.hash(color, selected, hidden, smooth, width);
 }
+
+enum _LineKind { edge, silhouette, smooth }
 
 class _GpuMesh {
   _GpuMesh(this.handle);
