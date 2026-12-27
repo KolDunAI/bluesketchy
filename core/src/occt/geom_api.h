@@ -53,6 +53,20 @@ struct ViewResult {
   double bbox[4] = {0, 0, 0, 0};  // u0 v0 u1 v1 of visible geometry
 };
 
+// Cutting a body with light (shadow_cut_occt.inl, docs/ffi-api.md, "Вырез тенью").
+struct ShadowCutIn {
+  ShapeP body;
+  ShapeP faces;               // planar faces of the chosen areas, in `plane`
+  Frame plane;                // the shadow falls here
+  double light[3] = {0, 0, 0};
+  bool around = true;         // true: the areas stay dark, everything around them is cut; false: the areas are cut
+  double keepLo[3] = {0, 0, 0}, keepHi[3] = {0, 0, 0};  // margins of the body's box that stay whole
+  std::string tag;
+};
+struct ShadowCutOut {
+  ShapeP body;
+};
+
 class Kernel {
  public:
   virtual ~Kernel() = default;
@@ -180,6 +194,8 @@ class Kernel {
   // Watertight STL of several shapes. scale: mm -> file units. progress(0..1) returns false to cancel.
   virtual bool writeStl(const std::vector<ShapeP>& shapes, const std::string& path, bool binary, double linDefl,
                         double angDefl, double scale, const std::function<bool(double)>& progress, std::string* err) = 0;
+  // Cuts `body` along the light rays so that its shadow takes the shape of `faces`.
+  virtual bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) = 0;
 };
 
 }  // namespace bs::geom

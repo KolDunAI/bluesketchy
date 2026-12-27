@@ -16,7 +16,12 @@
 #include <gp_Torus.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
+#include <BOPAlgo_CellsBuilder.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepFill.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -100,7 +105,9 @@
 #include <gp_Trsf.hxx>
 #include <gp_Pnt2d.hxx>
 
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <algorithm>
 #include <array>
 #include <map>
@@ -2693,6 +2700,8 @@ class OcctKernel final : public Kernel {
     }
     return true;
   }
+
+#include "occt/shadow_cut_occt.inl"
 };
 
 }  // namespace
