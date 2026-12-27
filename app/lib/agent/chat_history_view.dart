@@ -220,7 +220,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
                       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                     ),
                   ),
-                  Text(g.current ? 'открыт · ${chats.length}' : '${chats.length}', style: muted),
+                  Text(g.current && g.project.isNotEmpty ? 'открыт · ${chats.length}' : '${chats.length}', style: muted),
                 ],
               ),
             ),

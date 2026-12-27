@@ -15,6 +15,8 @@ class _Host implements AppControlHost {
   @override
   Future<List<Map<String, Object?>>> listProjects() async => [{'name': 'Гитара', 'path': 'g.bsk'}];
   @override
+  Future<List<int>?> projectPreview(String p) async => null;
+  @override
   Future<void> openProject(String p) async => open = p;
   @override
   Future<void> newProject(String n) async => open = n;

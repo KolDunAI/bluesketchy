@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../agent/agent_controller.dart';
+import '../agent/agent_panel.dart';
+import '../model/model_view.dart' show Camera;
 import '../widgets/glass_dialog.dart';
 import '../cloud/cloud_dialog.dart';
 import '../cloud/cloud_sync.dart';
@@ -23,6 +26,7 @@ class ProjectsScreen extends StatefulWidget {
     required this.onNew,
     required this.onOpen,
     this.cards,
+    this.agent,
   });
 
   final ProjectLibrary library;
@@ -35,6 +39,9 @@ class ProjectsScreen extends StatefulWidget {
   /// Где лежат превью карточек: открытие растёт из карточки, закрытие
   /// возвращается в неё (даже если она переехала в списке).
   final CardRects? cards;
+
+  /// Разговор вне проекта; null — без кнопки агента.
+  final AgentController? agent;
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -65,6 +72,120 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     }
   }
 
+  /// На телефоне импорт и настройки — под одной кнопкой: иначе поиску нет места.
+  Future<void> _more(BuildContext button) async {
+    final box = button.findRenderObject()! as RenderBox;
+    final v = await showGlassMenu<String>(
+      button,
+      box.localToGlobal(Offset.zero),
+      const [
+        GlassMenuItem(
+          value: 'import',
+          label: 'Импорт файла проекта (.bsk)',
+          icon: Icons.file_open_outlined,
+        ),
+        GlassMenuItem(value: 'settings', label: 'Настройки', icon: Icons.tune),
+      ],
+    );
+    if (!mounted) return;
+    if (v == 'import') return _import();
+    if (v == 'settings') await showSettingsSheet(context, widget.settings);
+  }
+
+  // ---- разговор с агентом вне проекта ---------------------------------------
+
+  bool _agentOpen = false;
+
+  /// Панель создаётся при первом открытии и дальше живёт скрытой: набранный
+  /// текст не теряется.
+  bool _agentUsed = false;
+
+  void _toggleAgent() => setState(() {
+    _agentOpen = !_agentOpen;
+    _agentUsed = true;
+  });
+
+  /// Проекты и, если открыт, разговор: рядом, а на узком экране — вместо них.
+  Widget _content(List<ProjectEntry> list, double width) {
+    final agent = widget.agent;
+    final narrow = width < 600;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (agent != null && _agentUsed)
+          Offstage(
+            key: const ValueKey('homeAgent'),
+            offstage: !_agentOpen,
+            child: Padding(
+              padding: EdgeInsets.only(right: narrow ? 0 : 12),
+              child: SizedBox(
+                width: narrow ? width - 24 : (width >= 1000 ? 380 : 320),
+                // пока открыт проект, разговор ведёт панель редактора
+                child: ListenableBuilder(
+                  listenable: agent,
+                  builder: (context, _) => AgentPanel(
+                    a: agent,
+                    active: _agentOpen && agent.editor == null,
+                    camera: () => Camera.iso,
+                    onClose: _toggleAgent,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (!narrow || !_agentOpen) Expanded(child: _grid(list)),
+      ],
+    );
+  }
+
+  Widget _grid(List<ProjectEntry> list) =>
+      widget.library.entries.isEmpty &&
+                                          !widget.library.loading
+                                      ? Center(
+                                          child: GlassButton(
+                                            icon: Icons.add,
+                                            label: 'Новый чертёж',
+                                            tooltip: 'Новый чертёж (Ctrl+N)',
+                                            primary: true,
+                                            onPressed: widget.onNew,
+                                          ),
+                                        )
+                                      : GridView.builder(
+                                          physics:
+                                              const ClampingScrollPhysics(),
+                                          gridDelegate:
+                                              const SliverGridDelegateWithMaxCrossAxisExtent(
+                                                maxCrossAxisExtent: 320,
+                                                mainAxisSpacing: 12,
+                                                crossAxisSpacing: 12,
+                                                childAspectRatio: 1.2,
+                                              ),
+                                          itemCount: list.length,
+                                          itemBuilder: (context, i) =>
+                                              StaggerIn(
+                                                key: ValueKey(list[i].path),
+                                                delay: Duration(
+                                                  milliseconds: 40 * (i % 12),
+                                                ),
+                                                child: _ProjectCard(
+                                                  e: list[i],
+                                                  onOpen: () => widget.onOpen(
+                                                    list[i],
+                                                    widget.cards?.rectOf(
+                                                      list[i].path,
+                                                    ),
+                                                  ),
+                                                  library: widget.library,
+                                                  thumbKey: widget.cards
+                                                      ?.keyFor(list[i].path),
+                                                  cardKey: widget.cards
+                                                      ?.cardKeyFor(
+                                                        list[i].path,
+                                                      ),
+                                                ),
+                                              ),
+                                        );
+
   @override
   Widget build(BuildContext context) {
     final p = GlassPalette.of(context);
@@ -74,6 +195,12 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             widget.onNew,
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
             showSettingsSheet(context, widget.settings),
+        if (widget.agent != null)
+          const SingleActivator(
+            LogicalKeyboardKey.keyA,
+            control: true,
+            shift: true,
+          ): _toggleAgent,
       },
       child: Scaffold(
         body: Stack(
@@ -141,19 +268,35 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                       ),
                                       if (CloudSync.instance != null)
                                         CloudButton(sync: CloudSync.instance!),
-                                      GlassButton(
-                                        icon: Icons.file_open_outlined,
-                                        tooltip: 'Импорт файла проекта (.bsk)',
-                                        onPressed: _import,
-                                      ),
-                                      GlassButton(
-                                        icon: Icons.tune,
-                                        tooltip: 'Настройки (Ctrl+,)',
-                                        onPressed: () => showSettingsSheet(
-                                          context,
-                                          widget.settings,
+                                      if (widget.agent != null)
+                                        GlassButton(
+                                          icon: Icons.smart_toy_outlined,
+                                          tooltip: 'Агент (Ctrl+Shift+A)',
+                                          active: _agentOpen,
+                                          onPressed: _toggleAgent,
                                         ),
-                                      ),
+                                      if (wide) ...[
+                                        GlassButton(
+                                          icon: Icons.file_open_outlined,
+                                          tooltip: 'Импорт файла проекта (.bsk)',
+                                          onPressed: _import,
+                                        ),
+                                        GlassButton(
+                                          icon: Icons.tune,
+                                          tooltip: 'Настройки (Ctrl+,)',
+                                          onPressed: () => showSettingsSheet(
+                                            context,
+                                            widget.settings,
+                                          ),
+                                        ),
+                                      ] else
+                                        Builder(
+                                          builder: (context) => GlassButton(
+                                            icon: Icons.more_vert,
+                                            tooltip: 'Импорт и настройки',
+                                            onPressed: () => _more(context),
+                                          ),
+                                        ),
                                       const SizedBox(width: 4),
                                       GlassButton(
                                         icon: Icons.add,
@@ -168,53 +311,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                 ),
                                 const SizedBox(height: 12),
                                 Expanded(
-                                  child:
-                                      widget.library.entries.isEmpty &&
-                                          !widget.library.loading
-                                      ? Center(
-                                          child: GlassButton(
-                                            icon: Icons.add,
-                                            label: 'Новый чертёж',
-                                            tooltip: 'Новый чертёж (Ctrl+N)',
-                                            primary: true,
-                                            onPressed: widget.onNew,
-                                          ),
-                                        )
-                                      : GridView.builder(
-                                          physics:
-                                              const ClampingScrollPhysics(),
-                                          gridDelegate:
-                                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                                                maxCrossAxisExtent: 320,
-                                                mainAxisSpacing: 12,
-                                                crossAxisSpacing: 12,
-                                                childAspectRatio: 1.2,
-                                              ),
-                                          itemCount: list.length,
-                                          itemBuilder: (context, i) =>
-                                              StaggerIn(
-                                                key: ValueKey(list[i].path),
-                                                delay: Duration(
-                                                  milliseconds: 40 * (i % 12),
-                                                ),
-                                                child: _ProjectCard(
-                                                  e: list[i],
-                                                  onOpen: () => widget.onOpen(
-                                                    list[i],
-                                                    widget.cards?.rectOf(
-                                                      list[i].path,
-                                                    ),
-                                                  ),
-                                                  library: widget.library,
-                                                  thumbKey: widget.cards
-                                                      ?.keyFor(list[i].path),
-                                                  cardKey: widget.cards
-                                                      ?.cardKeyFor(
-                                                        list[i].path,
-                                                      ),
-                                                ),
-                                              ),
-                                        ),
+                                  child: _content(list, cons.maxWidth),
                                 ),
                               ],
                             ),

@@ -12,10 +12,15 @@ import 'acp_client.dart' show asJson;
 import 'agent_items.dart' show ToolItem, cleanLabel;
 import 'chat_history.dart';
 import 'mcp_server.dart';
-import 'model_guide.dart';
 
 /// Понятные имена инструментов модели.
 const kModelToolTitles = {
+  'list_projects': 'Ищет проект',
+  'project_preview': 'Смотрит на проект',
+  'open_project': 'Открывает проект',
+  'new_project': 'Создаёт проект',
+  'save_project': 'Сохраняет проект',
+  'close_project': 'Закрывает проект',
   'guide': 'Читает руководство BlueSketch',
   'describe_model': 'Изучает модель',
   'render_model': 'Смотрит на модель',
@@ -39,6 +44,14 @@ const kModelToolTitles = {
   'export_3mf': 'Сохраняет цветной 3MF',
 };
 
+/// Название действия с уточнением: имя параметра, вид операции, проект.
+String actionTitle(String base, Map<String, Object?> args) {
+  final project = args['project'];
+  // путь к файлу человеку ничего не говорит
+  final extra = args['name'] ?? args['type'] ?? (project is String && !project.contains(RegExp(r'[\\/]')) ? project : null);
+  return extra is String && extra.isNotEmpty ? '$base: ${cleanLabel(extra)}' : base;
+}
+
 /// Инструменты MCP-сервера приложения для чата. Вызовы идут через [e], то есть
 /// в одной очереди с агентами ACP.
 List<AgentTool> chatTools(McpEndpoint e) => [
@@ -50,11 +63,7 @@ List<AgentTool> chatTools(McpEndpoint e) => [
         description: t.description,
         readOnly: t.readOnly,
         parameters: {'type': 'object', 'properties': t.properties, if (t.required.isNotEmpty) 'required': t.required},
-        title: (a) {
-          final base = kModelToolTitles[t.name] ?? t.name;
-          final extra = a['name'] ?? a['type'];
-          return extra is String && extra.isNotEmpty ? '$base: $extra' : base;
-        },
+        title: (a) => actionTitle(kModelToolTitles[t.name] ?? t.name, a),
         run: (args) async {
           final r = await e.handle({
             'jsonrpc': '2.0',
@@ -128,6 +137,7 @@ typedef ApiChatStart = ({SavedChat? head, List<Object?> messages, String? note, 
 ApiChatLog makeApiChat({
   required ChatConnection connection,
   required McpEndpoint endpoint,
+  required String systemPrompt,
   required String Function() context,
   required bool autoApprove,
   required void Function(ChatConnection c) onConnection,
@@ -141,7 +151,7 @@ ApiChatLog makeApiChat({
   final chat = AgentChatController(
     connection: connection,
     tools: chatTools(endpoint),
-    systemPrompt: kModelGuide,
+    systemPrompt: systemPrompt,
     contextProvider: () {
       final parts = [?log.note, context()].where((s) => s.isNotEmpty);
       log.note = null;
@@ -184,7 +194,5 @@ String toolTitle(ToolItem t) {
   final m = RegExp(r'^(?:mcp__)?bluesketch(?:__|[./: ])(\w+)$').firstMatch(t.name);
   final base = m == null ? null : kModelToolTitles[m[1]];
   if (base == null) return t.title.isEmpty ? (t.name.isEmpty ? 'Инструмент' : t.name) : t.title;
-  final r = asJson(t.rawInput);
-  final extra = r['name'] ?? r['type'];
-  return extra is String && extra.isNotEmpty ? '$base: ${cleanLabel(extra)}' : base;
+  return actionTitle(base, asJson(t.rawInput));
 }

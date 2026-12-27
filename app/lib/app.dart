@@ -144,6 +144,7 @@ class _AppShellState extends State<AppShell>
       projectTitles: () => {
         for (final e in widget.library.entries) e.path: e.info.name,
       },
+      app: this,
     );
     _bridge = AgentBridge(
       settings: widget.settings,
@@ -334,23 +335,49 @@ class _AppShellState extends State<AppShell>
     await widget.library.refresh();
     return [
       for (final e in widget.library.entries)
-        {'name': e.info.name, 'path': e.path},
+        {
+          'name': e.info.name,
+          'path': e.path,
+          'modified': e.info.modified.toIso8601String().substring(0, 16),
+          'has_3d': e.info.has3d,
+        },
     ];
+  }
+
+  /// Проект библиотеки по пути или имени; null — такого нет.
+  Future<ProjectEntry?> _find(String nameOrPath) async {
+    await widget.library.refresh();
+    final all = widget.library.entries;
+    var hits = all.where((e) => e.path == nameOrPath).toList();
+    if (hits.isEmpty) {
+      hits = all.where((e) => e.info.name == nameOrPath).toList();
+    }
+    if (hits.length > 1) {
+      throw StateError(
+        'Проектов с таким именем несколько, укажите path из list_projects',
+      );
+    }
+    return hits.firstOrNull;
+  }
+
+  @override
+  Future<List<int>?> projectPreview(String nameOrPath) async {
+    final e = await _find(nameOrPath);
+    if (e == null) throw StateError('Нет проекта «$nameOrPath»');
+    return e.thumbnail;
   }
 
   @override
   Future<void> openProject(String nameOrPath) async {
     if (_editor?.path == nameOrPath) return;
-    await widget.library.refresh();
-    final all = widget.library.entries;
-    var hits = all.where((e) => e.path == nameOrPath).toList();
-    if (hits.isEmpty) hits = all.where((e) => e.info.name == nameOrPath).toList();
-    if (hits.length > 1) {
-      throw StateError('Проектов с таким именем несколько, укажите path из list_projects');
-    }
-    if (hits.isNotEmpty) {
-      final doc = await _read(hits.single.path);
-      await _swapEditor(doc, hits.single.path);
+    final hit = await _find(nameOrPath);
+    if (hit != null) {
+      final open = _editor;
+      if (open != null && projectKeyOf(open.path) == projectKeyOf(hit.path)) {
+        return;
+      }
+      final doc = await _read(hit.path);
+      await _swapEditor(doc, hit.path);
       return;
     }
     if (!nameOrPath.toLowerCase().endsWith('.bsk') ||
@@ -433,6 +460,8 @@ class _AppShellState extends State<AppShell>
     c.startFirstSketch();
     _editor = c;
     _agent.attach(c);
+    // проект открыл агент из списка проектов: разговор остаётся на экране
+    final talking = _agent.atHome;
     // файл закрытого проекта снова доступен синхронизации, когда дописано
     // последнее сохранение
     var released = false;
@@ -465,6 +494,7 @@ class _AppShellState extends State<AppShell>
         controller: c,
         settings: widget.settings,
         agent: _agent,
+        agentOpen: talking,
         introMeta: from != null ? meta : null,
         introDuration: ProjectRoute.duration,
         outroMeta: () => _thumbs[path]?.$2 ?? meta,
@@ -549,6 +579,7 @@ class _AppShellState extends State<AppShell>
   Widget build(BuildContext context) => ProjectsScreen(
     library: widget.library,
     settings: widget.settings,
+    agent: _agent,
     onNew: _new,
     onOpen: _open,
     cards: _cards,
