@@ -242,4 +242,73 @@ void main() {
     expect(ys, hasLength(2));
     expect(len, closeTo(400, 8));
   });
+
+  test('у скруглённого края отверстия линия очерка без зубцов', () {
+    // кольцо: наружный радиус 8, отверстие 4, высота 3, скругление r = 1
+    final prof = <(double, double, int)>[(4, 0, 0), (8, 0, 1), (8, 3, 2)];
+    for (var i = 0; i <= 8; i++) {
+      final a = math.pi / 2 * i / 8;
+      prof.add((5 - math.sin(a), 2 + math.cos(a), i < 8 ? 3 : 4));
+    }
+    const n = 32;
+    final pos = <double>[], idx = <int>[], face = <int>[];
+    for (final (r, z, _) in prof) {
+      for (var i = 0; i < n; i++) {
+        final a = 2 * math.pi * (i + 0.3) / n;
+        pos.addAll([r * math.cos(a), r * math.sin(a), z]);
+      }
+    }
+    for (var j = 0; j < prof.length; j++) {
+      final k = (j + 1) % prof.length;
+      for (var i = 0; i < n; i++) {
+        final a = j * n + i, b = j * n + (i + 1) % n;
+        final c = k * n + i, d = k * n + (i + 1) % n;
+        idx.addAll([a, b, d, a, d, c]);
+        face.addAll([prof[j].$3, prof[j].$3]);
+      }
+    }
+    final s = _Scene([
+      BodyMesh(
+        bodyId: 1,
+        flags: 0,
+        colorRgba: 0x808080FF,
+        positions: Float32List.fromList(pos),
+        normals: Float32List(pos.length),
+        indices: Uint32List.fromList(idx),
+        triFace: Int32List.fromList(face),
+        edgePositions: Float32List(0),
+        segEdge: Int32List(0),
+        nFaces: 5,
+        nEdges: 0,
+        bboxMin: const [-8, -8, 0],
+        bboxMax: const [8, 8, 3],
+      ),
+    ]);
+    for (final (yaw, pitch) in [(-0.785, 0.33), (0.4, 0.3), (2.0, 0.25)]) {
+      final cam = Camera(
+        yaw: yaw,
+        pitch: pitch,
+        target: const [0, 0, 1.5],
+        scale: 40,
+      );
+      final parts = debugSilhouetteParts(s, cam, const Size(900, 700));
+      expect(parts, isNotEmpty);
+      // свободные концы — только два: где линия края отверстия сходит на нет
+      var free = 0;
+      for (var i = 0; i < parts.length; i++) {
+        // до других линий: отрезок внутри чужой толщины концом не считается
+        var near = double.infinity;
+        for (var j = 0; j + 1 < parts.length; j += 2) {
+          if (j == i - i % 2) continue;
+          final v = parts[j + 1] - parts[j], w = parts[i] - parts[j];
+          final u = v.distanceSquared == 0
+              ? 0.0
+              : ((v.dx * w.dx + v.dy * w.dy) / v.distanceSquared).clamp(0, 1);
+          near = math.min(near, (w - v * u.toDouble()).distance);
+        }
+        if (near > 1.6) free++;
+      }
+      expect(free, lessThanOrEqualTo(2), reason: '$yaw, $pitch');
+    }
+  });
 }

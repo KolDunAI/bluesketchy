@@ -2452,6 +2452,7 @@ void _silhouetteParts(
 ) {
   final e = _SilEdges.of(b);
   final p = e.pos, n = e.normals;
+  final outer = <int>[], inner = <int>[];
   for (var k = 0; k < e.count; k++) {
     final o = k * 6;
     final d1 = n[o] * view[0] + n[o + 1] * view[1] + n[o + 2] * view[2];
@@ -2463,8 +2464,30 @@ void _silhouetteParts(
         1e-10 *
         (n[o + 3] * n[o + 3] + n[o + 4] * n[o + 4] + n[o + 5] * n[o + 5]);
     if ((d1 > 0 && d1 * d1 > e1) == (d2 > 0 && d2 * d2 > e2)) continue;
-    final pa = camera.project(p[o], p[o + 1], p[o + 2], center);
-    final pb = camera.project(p[o + 3], p[o + 4], p[o + 5], center);
+    (e.concave[k] != 0 ? inner : outer).add(k);
+  }
+  (double, double, double) at(int k, int end) => camera.project(
+    p[k * 6 + end * 3],
+    p[k * 6 + end * 3 + 1],
+    p[k * 6 + end * 3 + 2],
+    center,
+  );
+  final trim = _silTrims(e, outer, inner, at);
+  for (final k in outer) {
+    var pa = at(k, 0), pb = at(k, 1);
+    final cut = trim[k];
+    if (cut != null) {
+      final (u0, u1) = cut;
+      if (u0 >= u1) continue;
+      final a = pa, c = pb;
+      (double, double, double) mix(double u) => (
+        a.$1 + (c.$1 - a.$1) * u,
+        a.$2 + (c.$2 - a.$2) * u,
+        a.$3 + (c.$3 - a.$3) * u,
+      );
+      pa = mix(u0);
+      pb = mix(u1);
+    }
     if (zb == null) {
       out
         ..add(Offset(pa.$1, pa.$2))
@@ -2475,13 +2498,97 @@ void _silhouetteParts(
   }
 }
 
+/// Где кончаются стороны очерка [outer] (доли длины). На седловине (край
+/// отверстия со скруглением) очерк сетки идёт зубцами: наружу по выпуклой
+/// стороне, назад по впадине [inner]. Соседние выпуклые стороны при этом
+/// пересекаются на экране, и всё за пересечением — зубец сетки, а не линия
+/// гладкой поверхности: он торчал штрихом на грани.
+Map<int, (double, double)> _silTrims(
+  _SilEdges e,
+  List<int> outer,
+  List<int> inner,
+  (double, double, double) Function(int k, int end) at,
+) {
+  final trim = <int, (double, double)>{};
+  if (inner.isEmpty) return trim;
+  Map<int, List<int>> byVertex(List<int> list) {
+    final m = <int, List<int>>{};
+    for (final k in list) {
+      (m[e.ends[k * 2]] ??= []).add(k);
+      (m[e.ends[k * 2 + 1]] ??= []).add(k);
+    }
+    return m;
+  }
+
+  final outAt = byVertex(outer), inAt = byVertex(inner);
+  for (final k in outer) {
+    var u0 = 0.0, u1 = 1.0;
+    for (var end = 0; end < 2; end++) {
+      final v = e.ends[k * 2 + end];
+      // концы впадины, начатой в этой вершине (до двух сторон сетки)
+      final seen = {v};
+      var front = [v];
+      for (var hop = 0; hop < 2; hop++) {
+        final next = <int>[];
+        for (final x in front) {
+          for (final c in inAt[x] ?? const <int>[]) {
+            final y = e.ends[c * 2] == x ? e.ends[c * 2 + 1] : e.ends[c * 2];
+            if (seen.add(y)) next.add(y);
+          }
+        }
+        front = next;
+      }
+      seen.remove(v);
+      if (seen.isEmpty) continue;
+      final a = at(k, 0), b = at(k, 1);
+      final dx = b.$1 - a.$1, dy = b.$2 - a.$2;
+      for (final y in seen) {
+        for (final q in outAt[y] ?? const <int>[]) {
+          if (q == k) continue;
+          final c = at(q, 0), d = at(q, 1);
+          final ex = d.$1 - c.$1, ey = d.$2 - c.$2;
+          final det = dx * ey - dy * ex;
+          if (det.abs() < 1e-9) continue;
+          final cx = c.$1 - a.$1, cy = c.$2 - a.$2;
+          final u = (cx * ey - cy * ex) / det;
+          final w = (cx * dy - cy * dx) / det;
+          if (u <= 0 || u >= 1 || w < 0 || w > 1) continue;
+          if (end == 0) {
+            if (u0 == 0 || u < u0) u0 = u;
+          } else {
+            if (u1 == 1 || u > u1) u1 = u;
+          }
+        }
+      }
+    }
+    if (u0 > 0 || u1 < 1) trim[k] = (u0, u1);
+  }
+  return trim;
+}
+
 /// Кандидаты в линии очерка: общие стороны двух треугольников одной грани
 /// или двух гладко сопряжённых
 /// (по мировым координатам — шов цилиндра тоже склеивается). Считаются
 /// один раз на сетку.
 class _SilEdges {
-  _SilEdges(this.count, this.pos, this.normals, this.tris, this.borders);
+  _SilEdges(
+    this.count,
+    this.pos,
+    this.normals,
+    this.tris,
+    this.borders,
+    this.concave,
+    this.ends,
+  );
   final int count;
+
+  /// Номера вершин концов стороны (см. [_MeshTopo.vid]).
+  final Int32List ends;
+
+  /// 1 — грани сходятся впадиной (стенка отверстия, вогнутый край
+  /// скругления). Очерком такая сторона не бывает: перед ней материал самого
+  /// тела, но совсем тонкий слой, и у края отверстия она торчала штрихом.
+  final Uint8List concave;
 
   /// Номера сторон на границе двух гладко сопряжённых граней (край
   /// скругления): рисуются тонкой линией при любом повороте.
@@ -2509,6 +2616,7 @@ class _SilEdges {
     final keep = <int>[];
     final n = e.normals;
     for (var k = 0; k < e.count; k++) {
+      if (e.concave[k] != 0) continue;
       final o = k * 6;
       final l1 = n[o] * n[o] + n[o + 1] * n[o + 1] + n[o + 2] * n[o + 2];
       final l2 =
@@ -2634,6 +2742,23 @@ class _SilEdges {
         nrm[k * 6 + 3 + j] = tn[t2 * 3 + j];
       }
     }
+    final concave = Uint8List(count);
+    for (var k = 0; k < count; k++) {
+      final t2 = pairs[k * 4 + 1], o = k * 6;
+      for (var j = 0; j < 3; j++) {
+        final v = b.indices[t2 * 3 + j];
+        if (vid[v] == ends[k * 2] || vid[v] == ends[k * 2 + 1]) continue;
+        // третья вершина соседа — снаружи от плоскости первого треугольника
+        var up = 0.0, nn = 0.0, qq = 0.0;
+        for (var i = 0; i < 3; i++) {
+          final q = ps[v * 3 + i] - pos[o + i];
+          up += nrm[o + i] * q;
+          nn += nrm[o + i] * nrm[o + i];
+          qq += q * q;
+        }
+        if (up > 0 && up * up > 1e-8 * nn * qq) concave[k] = 1;
+      }
+    }
     int face(int t) => t < b.triFace.length ? b.triFace[t] : -1;
     final borders = <int>[];
     for (var k = 0; k < count; k++) {
@@ -2680,6 +2805,8 @@ class _SilEdges {
       nrm,
       topo.shared(ends),
       Int32List.fromList(borders),
+      concave,
+      ends,
     );
   }
 }
