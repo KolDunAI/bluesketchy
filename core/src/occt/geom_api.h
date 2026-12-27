@@ -61,10 +61,21 @@ struct ShadowCutIn {
   double light[3] = {0, 0, 0};
   bool around = true;         // true: the areas stay dark, everything around them is cut; false: the areas are cut
   double keepLo[3] = {0, 0, 0}, keepHi[3] = {0, 0, 0};  // margins of the body's box that stay whole
+  enum Loose { Keep, Bridge, Remove } loose = Bridge;  // pieces that would fall out
+  enum Hang { Ignore, Supports, Bars } hang = Supports;  // overhangs the cut leaves
+  double barWidth = 0.8;       // bridges and bars, mm
+  double crumb = 0.2;          // pieces smaller than this (mm3) are dropped
+  double up[3] = {0, 0, 1};    // print direction
+  double angle = 0.7853981633974483, span = 5, gap = 0.2;
   std::string tag;
 };
 struct ShadowCutOut {
   ShapeP body;
+  ShapeP supports;             // break-away supports, nullptr = none
+  bool nothing = false;        // no ray of the area meets the body
+  double removed = 0;          // mm3
+  int bridged = 0, dropped = 0, loose = 0;  // pieces tied, removed, still loose
+  int hanging = 0, supportCount = 0, bars = 0;
 };
 
 class Kernel {

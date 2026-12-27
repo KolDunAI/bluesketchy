@@ -113,10 +113,12 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <tuple>
 #include <cstdio>
 #include <fstream>
 
 #include "occt/geom_api.h"
+#include "occt/overhang.h"
 #include "util/upath.h"
 
 #if defined(_WIN32)
