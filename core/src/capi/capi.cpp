@@ -1436,6 +1436,13 @@ BS_API int32_t bs_doc_paint_set_json(bs_doc* doc, const char* rules_json) {
   if (j.is_null()) j = json::array();
   return withDoc(doc, [&](Document& d) { return done(d.setPaint(j)); });
 }
+BS_API int32_t bs_doc_distance(bs_doc* doc, const char* a, const char* b, double* out) {
+  if (!a || !b || !out) return fail(BS_ERR_INVALID_ARG, "NULL");
+  if (!doc || !doc->d) return fail(BS_ERR_INVALID_ARG, "doc == NULL");
+  Status s = doc->d->distance(a, b, out);
+  return s.ok() ? ok() : fail(s);
+}
+
 BS_API int32_t bs_doc_paint_json(bs_doc* doc, char** out) {
   return withDoc(doc, [&](Document& d) { return outJson(d.paintJson(), out); });
 }

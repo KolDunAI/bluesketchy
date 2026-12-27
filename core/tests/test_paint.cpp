@@ -280,6 +280,109 @@ TEST_CASE("paint: parameters, undo, file, bad rules") {
   CHECK(rules(p.d)[0]["used"] == false);
 }
 
+// Reference of the face / vertex at a height.
+std::string flatFace(bs_doc* d, double z) {
+  std::string r;
+  bs_scene* s = bs_scene_acquire(d);
+  bs_body_mesh m{};
+  REQUIRE(bs_scene_body(s, 0, &m) == BS_OK);
+  for (int f = 0; f < m.n_faces; ++f) {
+    char* p;
+    REQUIRE(bs_scene_face_info_json(s, 0, f, &p) == BS_OK);
+    json i = take(p);
+    if (i["planar"] == true && std::fabs(std::fabs(i["normal"][2].get<double>()) - 1) < 1e-9 &&
+        std::fabs(i["origin"][2].get<double>() - z) < 1e-9)
+      r = bs_scene_face_ref(s, 0, f);
+  }
+  bs_scene_release(s);
+  REQUIRE(!r.empty());
+  return r;
+}
+std::string vertexAt(bs_doc* d, double z) {
+  char* p;
+  REQUIRE(bs_doc_body_vertices_json(d, 0, &p) == BS_OK);
+  for (auto& v : take(p))
+    if (std::fabs(v["p"][2].get<double>() - z) < 1e-6) return v["ref"];
+  FAIL("no vertex");
+  return "";
+}
+
+TEST_CASE("paint: from one thing to another or by a distance") {
+  if (!bs_has_3d()) return;
+  Part t;
+  bs_doc* d = t.d;
+  const std::string low = flatFace(d, 0), mid = flatFace(d, 10), top = flatFace(d, 14), pt = vertexAt(d, 14);
+  const std::string body = "body:" + std::to_string(t.plate);
+  auto span = [&](json r) {
+    r["kind"] = "height";
+    r["color"] = "#111111";
+    const int32_t s = setPaint(d, json::array({r}));
+    REQUIRE_MESSAGE(s == BS_OK, bs_last_error_message());
+    json x = rules(d)[0];
+    return x.contains("error") ? std::make_pair(-1.0, -1.0)
+                               : std::make_pair(x["from_value"].is_null() ? -99 : x["from_value"].get<double>(),
+                                                x["to_value"].is_null() ? 99 : x["to_value"].get<double>());
+  };
+  using P = std::pair<double, double>;
+  CHECK(span({{"from_ref", mid}, {"to_ref", top}}) == P(10, 14));
+  CHECK(look(d)[kBlack].z0 == doctest::Approx(10));
+  CHECK(span({{"from_ref", pt}, {"to_ref", mid}}) == P(10, 14));  // upside down
+  CHECK(span({{"from_ref", mid}, {"from", "lay/2"}, {"to_ref", top}, {"to", "-1"}}) == P(12, 13));
+  CHECK(span({{"from_ref", mid}, {"distance", "lay"}}) == P(10, 14));
+  CHECK(span({{"from_ref", mid}, {"distance", "-3"}}) == P(7, 10));
+  CHECK(span({{"from", "2"}, {"distance", "3"}}) == P(2, 5));
+  CHECK(span({{"from_ref", body}, {"to_ref", mid}}) == P(0, 10));
+  CHECK(span({{"from_ref", body}, {"from_side", "top"}, {"to_ref", mid}}) == P(10, 14));
+  CHECK(span({{"from_ref", mid}}) == P(10, 99));
+  CHECK(span({{"from_ref", low}, {"to_ref", "origin/xy"}}) == P(-1, -1));  // same height
+  CHECK(rules(d)[0]["used"] == false);
+
+  // follows the model and the parameters
+  CHECK(span({{"from_ref", mid}, {"to_ref", pt}}) == P(10, 14));
+  char* p;
+  REQUIRE(bs_feature_get_json(d, t.boss, &p) == BS_OK);
+  json f = take(p)["params"];
+  REQUIRE(bs_feature_update(d, t.boss, json{{"distance", "17 mm"}}.dump().c_str()) == BS_OK);
+  settle(d);
+  CHECK(rules(d)[0]["to_value"] == 17);
+  CHECK(look(d)[kBlack].z1 == doctest::Approx(17));
+  CHECK(span({{"from_ref", mid}, {"distance", "lay"}}) == P(10, 14));
+  REQUIRE(bs_param_rename(d, t.param, "coat") == BS_OK);
+  CHECK(rules(d)[0]["distance"] == "coat");
+  // and survives saving
+  const auto file = (std::filesystem::temp_directory_path() / "bs_paint_ref.bsk").string();
+  CHECK(span({{"from_ref", mid}, {"to_ref", pt}}) == P(10, 17));
+  REQUIRE(bs_doc_save(d, file.c_str()) == BS_OK);
+  bs_doc* e;
+  uint32_t flags;
+  REQUIRE(bs_doc_open(file.c_str(), &e, &flags) == BS_OK);
+  settle(e);
+  CHECK(rules(e)[0]["to_value"] == 17);
+  bs_doc_close(e);
+  std::filesystem::remove(file);
+  // gone from the model: kept, but says so
+  CHECK(span({{"from_ref", "face:" + std::to_string(t.plate) + "/f999.end"}, {"distance", "1"}}) == P(-1, -1));
+
+  auto bad = [&](json r) {
+    r["kind"] = "height";
+    CHECK(bs_doc_paint_set_json(d, json::array({r}).dump().c_str()) == BS_ERR_INVALID_ARG);
+  };
+  bad({{"distance", "3"}});
+  bad({{"from", "1"}, {"to", "2"}, {"distance", "3"}});
+  bad({{"from", "1"}, {"distance", "0"}});
+  bad({{"from_ref", "sketch:1/2"}});
+
+  double x = 0;
+  REQUIRE(bs_doc_distance(d, low.c_str(), mid.c_str(), &x) == BS_OK);
+  CHECK(x == doctest::Approx(10));
+  REQUIRE(bs_doc_distance(d, vertexAt(d, 17).c_str(), low.c_str(), &x) == BS_OK);
+  CHECK(x == doctest::Approx(17));
+  REQUIRE(bs_doc_distance(d, body.c_str(), pt.c_str(), &x) == BS_OK);
+  CHECK(x == doctest::Approx(0));
+  CHECK(bs_doc_distance(d, "face:1/zz", low.c_str(), &x) != BS_OK);
+  CHECK(bs_doc_distance(d, "origin", low.c_str(), &x) == BS_ERR_INVALID_ARG);
+}
+
 TEST_CASE("paint: 3MF solids are closed and add up") {
   if (!bs_has_3d()) return;
   Part p;

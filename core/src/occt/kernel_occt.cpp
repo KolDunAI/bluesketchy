@@ -2089,6 +2089,51 @@ class OcctKernel final : public Kernel {
     return m(idx + 1);
   }
 
+  bool distance(const ShapeP& a, char ka, int ia, const ShapeP& b, char kb, int ib, double* out) override {
+    try {
+      auto part = [&](const ShapeP& s, char k, int i) {
+        return k == 'b' ? S(s) : nth(s, k == 'f' ? TopAbs_FACE : k == 'e' ? TopAbs_EDGE : TopAbs_VERTEX, i);
+      };
+      const TopoDS_Shape x = part(a, ka, ia), y = part(b, kb, ib);
+      if (x.IsNull() || y.IsNull()) return false;
+      // Flat face / straight edge / point as a plane, a line or a point.
+      struct Simple {
+        char t = 0;
+        gp_Pnt p;
+        gp_Dir d;
+      };
+      auto simple = [&](const ShapeP& s, char k, int i, const TopoDS_Shape& f) {
+        Simple r;
+        if (k == 'v') r.t = 'v', r.p = BRep_Tool::Pnt(TopoDS::Vertex(f));
+        if (k == 'f') {
+          BRepAdaptor_Surface sf(TopoDS::Face(f));
+          if (sf.GetType() == GeomAbs_Plane) r.t = 'f', r.p = sf.Plane().Location(), r.d = sf.Plane().Axis().Direction();
+        }
+        double o[3], d[3];
+        if (k == 'e' && edgeLine(s, i, o, d)) r.t = 'e', r.p = gp_Pnt(o[0], o[1], o[2]), r.d = gp_Dir(d[0], d[1], d[2]);
+        return r;
+      };
+      Simple p = simple(a, ka, ia, x), q = simple(b, kb, ib, y);
+      if (q.t == 'f') std::swap(p, q);
+      const double tol = 1e-6;
+      if (p.t == 'f' && q.t && (q.t == 'v' || (q.t == 'f' ? p.d.IsParallel(q.d, tol) : p.d.IsNormal(q.d, tol)))) {
+        *out = std::fabs(gp_Vec(p.p, q.p).Dot(gp_Vec(p.d)));
+        return true;
+      }
+      if (q.t == 'e') std::swap(p, q);
+      if (p.t == 'e' && (q.t == 'v' || (q.t == 'e' && p.d.IsParallel(q.d, tol)))) {
+        *out = gp_Lin(p.p, p.d).Distance(q.p);
+        return true;
+      }
+      BRepExtrema_DistShapeShape ds(x, y);
+      if (!ds.IsDone() || ds.NbSolution() < 1) return false;
+      *out = ds.Value();
+      return true;
+    } catch (const Standard_Failure&) {
+      return false;
+    }
+  }
+
   bool edgeLine(const ShapeP& s, int idx, double o[3], double d[3]) override {
     TopoDS_Shape e = nth(s, TopAbs_EDGE, idx);
     if (e.IsNull() || BRep_Tool::Degenerated(TopoDS::Edge(e))) return false;
