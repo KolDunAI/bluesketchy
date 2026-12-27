@@ -368,6 +368,8 @@ void main() {
     c.acceptSketch(autoExtrude: true);
     c.updateOperation((o) => o.distance = '3 mm');
     expect(c.commitOperation(), isTrue);
+    // сложное фото считается дольше, чем ждёт settle
+    await until(t, () => !c.timeline.computing);
     await settle(t, c);
     await shot(t, '9-own-body');
     c.dispose();
