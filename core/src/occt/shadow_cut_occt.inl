@@ -431,6 +431,10 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
     }
     if (std::abs(std::max(0.0, solidVolume(S(cut))) + vGone - vBody) > 1e-3 + 1e-4 * vBody)
       return *err = "Вырез не построен точно: сдвиньте источник света или упростите область тени", false;
+    if (in.wasteOnly) {
+      out->body = make(gone, nameFaces(gone, [&](const TopoDS_Shape&) { return in.tag; }));
+      return true;
+    }
     if (scSolids(S(cut)).empty()) return *err = "Вырез удалил бы всё тело: проверьте область тени и нетронутые зоны", false;
 
     // Adds bars to the cut body where it was emptied. Returns how much was added.

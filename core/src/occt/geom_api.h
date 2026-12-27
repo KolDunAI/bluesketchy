@@ -67,10 +67,11 @@ struct ShadowCutIn {
   double crumb = 0.2;          // pieces smaller than this (mm3) are dropped
   double up[3] = {0, 0, 1};    // print direction
   double angle = 0.7853981633974483, span = 5, gap = 0.2;
+  bool wasteOnly = false;      // preview: only what the light takes away
   std::string tag;
 };
 struct ShadowCutOut {
-  ShapeP body;
+  ShapeP body;                 // wasteOnly: the removed part
   ShapeP supports;             // break-away supports, nullptr = none
   bool nothing = false;        // no ray of the area meets the body
   double removed = 0;          // mm3

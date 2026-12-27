@@ -202,6 +202,7 @@ class Builder {
     if (t == "sweep") return sweep(in, out);
     if (t == "primitive") return primitive(in, out);
     if (t == "shell" || t == "draft" || t == "thicken" || t == "offset_face") return faceOp(in, out);
+    if (t == "shadow_cut") return shadowCut(in, out);
     if (t == "scale_body") return scaleBody(in, out);
     if (t == "loft") return loft(in, out);
     if (t == "hole") return hole(in, out);
@@ -947,6 +948,116 @@ class Builder {
     if (!r) return fail(out, err);
     st.bodies[b] = r;
     out.bodies = {b};
+  }
+
+  // Cuts bodies along the rays of a light so that their shadow on the sketch
+  // plane takes the shape of the chosen areas (docs/ffi-api.md, "Вырез тенью").
+  void shadowCut(const FIn& in, FeatureOut& out) {
+    const json& p = in.p;
+    std::string err;
+    geom::ShadowCutIn c;
+    c.tag = "f" + std::to_string(in.id);
+
+    std::string lr = p.contains("light") && p["light"].is_string() ? p["light"].get<std::string>() : "";
+    if (lr.empty()) return fail(out, "Выберите источник света");
+    int64_t glowing = 0;  // a body that is the light itself is never cut
+    bool isLight = false;
+    static const std::regex fre("feature:(\\d+)");
+    std::smatch m;
+    if (lights_ && std::regex_match(lr, m, fre)) {
+      auto it = lights_->find(std::stoll(m[1].str()));
+      if (it != lights_->end() && it->second) {
+        isLight = true;
+        glowing = it->second->body;
+        for (int k = 0; k < 3; ++k) c.light[k] = it->second->frame.o[k];
+      }
+    }
+    if (!isLight && !point(lr, c.light, &err)) return fail(out, "Источник света недоступен: выберите источник или точку");
+
+    std::vector<ProfileGroup> groups;
+    if (!profiles(p, &groups, &err)) return fail(out, err);
+    if (groups.size() != 1) return fail(out, "Области тени должны лежать на одном чертеже");
+    c.plane = groups[0].frame;
+    c.faces = groups[0].build(K, &err);
+    if (!c.faces) return fail(out, err);
+    std::string areaMode = p.value("area", "shadow");
+    if (areaMode != "shadow" && areaMode != "light") return fail(out, "Область: shadow или light");
+    c.around = areaMode == "shadow";
+
+    const char* lo[3] = {"keep_left", "keep_front", "keep_bottom"};
+    const char* hi[3] = {"keep_right", "keep_back", "keep_top"};
+    for (int k = 0; k < 3; ++k) {
+      c.keepLo[k] = num(p, lo[k]), c.keepHi[k] = num(p, hi[k]);
+      if (c.keepLo[k] < 0 || c.keepHi[k] < 0) return fail(out, "Отступ нетронутой зоны не может быть меньше нуля");
+    }
+    std::string loose = p.value("loose", "bridge"), hang = p.value("overhangs", "supports");
+    if (loose == "bridge") c.loose = geom::ShadowCutIn::Bridge;
+    else if (loose == "remove") c.loose = geom::ShadowCutIn::Remove;
+    else if (loose == "keep") c.loose = geom::ShadowCutIn::Keep;
+    else return fail(out, "Отдельные куски: bridge, remove или keep");
+    if (hang == "supports") c.hang = geom::ShadowCutIn::Supports;
+    else if (hang == "bridges") c.hang = geom::ShadowCutIn::Bars;
+    else if (hang == "none") c.hang = geom::ShadowCutIn::Ignore;
+    else return fail(out, "Нависания: supports, bridges или none");
+    c.barWidth = num(p, "bridge_width", 0.8);
+    c.gap = num(p, "support_gap", 0.2);
+    c.angle = num(p, "overhang_angle", kPi / 4);
+    c.span = num(p, "bridge_span", 5);
+    if (c.barWidth < 0.05) return fail(out, "Ширина перемычки слишком мала");
+    if (c.gap < 0.01) return fail(out, "Зазор поддержки должен быть больше нуля, иначе она прирастёт");
+    if (c.angle < 0.09 || c.angle > 1.5) return fail(out, "Угол нависания: от 5 до 85 градусов");
+    if (c.span < 0.5) return fail(out, "Пролёт без опоры должен быть не меньше 0,5 мм");
+    std::string ur = p.contains("print_up") && p["print_up"].is_string() ? p["print_up"].get<std::string>() : "origin/z";
+    if (!direction(ur, c.up, &err)) return fail(out, err);
+    if (p.value("print_flip", false))
+      for (double& v : c.up) v = -v;
+
+    c.wasteOnly = p.value("waste_only", false);  // set by Document::preview
+    auto ids = bodyList(p, "bodies", &err);
+    if (!err.empty()) return fail(out, err);
+    if (ids.empty()) return fail(out, "Выберите тело, которое нужно прорезать");
+    ModelState next = st;
+    int bridged = 0, dropped = 0, left = 0, hanging = 0, supports = 0, bars = 0, cut = 0;
+    size_t extra = 0;
+    std::vector<int64_t> made;
+    for (int64_t b : ids) {
+      if (b == glowing) return fail(out, "Это тело само светит: выберите другое тело для выреза");
+      c.body = st.bodies[b];
+      geom::ShadowCutOut r;
+      if (!K->shadowCut(c, &r, &err)) return fail(out, err);
+      if (c.wasteOnly && r.nothing) continue;
+      out.bodies.push_back(b);
+      if (r.nothing) continue;
+      ++cut;
+      next.bodies[b] = r.body;
+      if (r.supports) {
+        ++extra;
+        int64_t id = pieceId(b, in.id, extra);
+        next.bodies[id] = r.supports;
+        made.push_back(id);
+      }
+      bridged += r.bridged, dropped += r.dropped, left += r.loose;
+      hanging += r.hanging, supports += r.supportCount, bars += r.bars;
+    }
+    st = std::move(next);
+    out.bodies.insert(out.bodies.end(), made.begin(), made.end());
+    if (!cut) {
+      out.status = "warning";
+      out.message = "Вырезать нечего: лучи не проходят через тело вокруг выбранной области";
+      return;
+    }
+    std::string msg;
+    auto say = [&](int n, const char* what) {
+      if (n > 0) msg += (msg.empty() ? "" : ", ") + std::string(what) + ": " + std::to_string(n);
+    };
+    say(bridged, "перемычек для кусков");
+    say(bars, "перемычек под нависаниями");
+    say(supports, "поддержек");
+    say(dropped, "удалено мелких кусков");
+    say(left, "кусков ни на чём не держится");
+    if (c.hang == geom::ShadowCutIn::Bars) say(hanging, "нависаний осталось");
+    out.message = msg;
+    if (left > 0 || (c.hang == geom::ShadowCutIn::Bars && hanging > 0)) out.status = "warning";
   }
 
   void scaleBody(const FIn& in, FeatureOut& out) {
@@ -2403,6 +2514,10 @@ Status Document::preview(const std::string& type, const json& in, int64_t replac
   req->in.type = type;
   req->operation = merged.value("operation", "new");
   if (type == "extrude" || type == "revolve" || type == "sweep") merged["operation"] = "new";  // tool body only
+  if (type == "shadow_cut") {  // the part that goes away, in the colour of a cut
+    merged["waste_only"] = true;
+    req->operation = "cut";
+  }
   req->in.p = merged;
   if (replaceId) req->in.hints = feature(replaceId)->refHints;
   req->baseFeature = idx > 0 ? features_[idx - 1]->id : 0;
