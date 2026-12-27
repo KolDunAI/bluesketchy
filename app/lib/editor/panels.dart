@@ -18,6 +18,7 @@ import '../widgets/scrub.dart';
 import 'value_field.dart';
 import 'array_panel.dart' show ArrayPreset;
 import 'commands.dart';
+import 'paint_panel.dart' show ColorSwatchButton;
 
 /// Кнопка команды: подпись — если есть место, иначе только значок
 /// (лестница сжатия гайда 5.2).
@@ -3098,7 +3099,7 @@ class _PickTargets extends StatelessWidget {
 
   static IconData _icon(FieldKind k) => switch (k) {
     FieldKind.faces => Icons.crop_square,
-    FieldKind.bodies => Icons.view_in_ar_outlined,
+    FieldKind.bodies || FieldKind.body => Icons.view_in_ar_outlined,
     FieldKind.plane => Icons.layers_outlined,
     FieldKind.point => Icons.scatter_plot_outlined,
     FieldKind.path => Icons.gesture,
@@ -3185,6 +3186,20 @@ class _BrokenRefs extends StatelessWidget {
   }
 }
 
+/// Цвета света: белые по цветовой температуре и обычные цветные.
+const _lightColors = [
+  ('Свеча, около 2000 K', '#FFB46B'),
+  ('Тёплый белый, 2700 K', '#FFD9A8'),
+  ('Нейтральный белый, 4000 K', '#FFEBD6'),
+  ('Холодный белый, 6500 K', '#F6F7FF'),
+  ('Красный', '#FF3B30'),
+  ('Оранжевый', '#FF9500'),
+  ('Зелёный', '#34C759'),
+  ('Голубой', '#32C8FF'),
+  ('Синий', '#2F6BFF'),
+  ('Фиолетовый', '#B04CFF'),
+];
+
 class _SpecFields extends StatelessWidget {
   const _SpecFields({required this.c, required this.op});
   final EditorController c;
@@ -3197,7 +3212,7 @@ class _SpecFields extends StatelessWidget {
     final act = op.activePick;
     final out = <Widget>[];
     for (final f in op.spec!.fields) {
-      if (!f.active(v)) continue;
+      if (!f.active(v) || f.shown?.call(v) == false) continue;
       switch (f.kind) {
         case FieldKind.length || FieldKind.angle || FieldKind.number:
           out.add(
@@ -3235,6 +3250,22 @@ class _SpecFields extends StatelessWidget {
                     label: Text(l),
                     selected: v[f.key] == k,
                     onSelected: (_) => c.setSpecValue(f.key, k),
+                  ),
+              ],
+            ),
+          );
+        case FieldKind.color:
+          final rgb = PaintRule.parseHex('${v[f.key]}');
+          out.add(PanelLabel(f.label));
+          out.add(
+            Wrap(
+              children: [
+                for (final (name, hex) in _lightColors)
+                  ColorSwatchButton(
+                    rgb: PaintRule.parseHex(hex),
+                    name: name,
+                    active: rgb == PaintRule.parseHex(hex),
+                    onTap: () => c.setSpecValue(f.key, hex),
                   ),
               ],
             ),

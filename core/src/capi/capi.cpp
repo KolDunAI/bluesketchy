@@ -12,6 +12,8 @@
 #include "doc/document.h"
 #include "io/bsk.h"
 #include "io/threemf.h"
+#include "light/shadow.h"
+#include "light/tracer.h"
 #include "occt/occt_loader.h"
 #include "util/upath.h"
 #include <filesystem>
@@ -30,6 +32,15 @@ struct bs_sketch {
 
 struct bs_scene {
   std::shared_ptr<const Scene> s;
+};
+
+struct bs_shadow {
+  light::ShadowMap map;
+  std::string outline;
+};
+
+struct bs_light_tracer {
+  std::unique_ptr<light::Tracer> t;
 };
 
 namespace {
@@ -1332,7 +1343,9 @@ BS_API int32_t bs_export_stl(bs_doc* doc, const char* path, const int64_t* body_
     auto all = d.shapes();
     std::vector<std::pair<int64_t, geom::ShapeP>> sel;
     if (n == 0) {
-      for (auto& [id, s] : *all) sel.push_back({id, s});
+      auto glow = d.glowingBodies();
+      for (auto& [id, s] : *all)
+        if (!glow.count(id)) sel.push_back({id, s});
     } else {
       for (int32_t i = 0; i < n; ++i) {
         auto it = all->find(body_ids[i]);
@@ -1383,9 +1396,11 @@ BS_API int32_t bs_export_3mf(bs_doc* doc, const char* path, const int64_t* body_
   return withDoc(doc, [&](Document& d) {
     auto all = d.shapes();
     std::vector<int64_t> want = ids(body_ids, n);
-    if (want.empty())
+    if (want.empty()) {
+      auto glow = d.glowingBodies();
       for (auto& b : d.scene()->bodies)
-        if (!(b->flags & (BS_BODY_PREVIEW | BS_BODY_PREVIEW_CUT))) want.push_back(b->bodyId);
+        if (!(b->flags & (BS_BODY_PREVIEW | BS_BODY_PREVIEW_CUT)) && !glow.count(b->bodyId)) want.push_back(b->bodyId);
+    }
     struct Item {
       int64_t id;
       std::string name;
@@ -1445,6 +1460,140 @@ BS_API int32_t bs_doc_distance(bs_doc* doc, const char* a, const char* b, double
 
 BS_API int32_t bs_doc_paint_json(bs_doc* doc, char** out) {
   return withDoc(doc, [&](Document& d) { return outJson(d.paintJson(), out); });
+}
+
+// ------------------------------------------------------------------ light and shadow
+
+BS_API int32_t bs_scene_lights_json(bs_scene* s, char** out) {
+  if (!s) return fail(BS_ERR_INVALID_ARG, "scene == NULL");
+  json a = json::array();
+  for (auto& l : s->s->lights) a.push_back(light::lightJson(*l));
+  return outJson(a, out);
+}
+
+BS_API int32_t bs_shadow_compute(bs_scene* s, const char* request, bs_shadow** out) {
+  if (!s || !out) return fail(BS_ERR_INVALID_ARG, "scene / out == NULL");
+  json q;
+  if (!parseJson(request, &q, false)) return BS_ERR_PARSE;
+  if (!q.is_object()) return fail(BS_ERR_INVALID_ARG, "Запрос тени должен быть объектом JSON");
+  const Scene& sc = *s->s;
+  try {
+    std::vector<const light::Light*> lights;
+    if (q.contains("lights") && !q["lights"].is_null()) {
+      for (int64_t id : q["lights"].get<std::vector<int64_t>>()) {
+        const light::Light* found = nullptr;
+        for (auto& l : sc.lights)
+          if (l->id == id) found = l.get();
+        if (!found) return fail(BS_ERR_NOT_FOUND, "Источник света " + std::to_string(id) + " не найден");
+        lights.push_back(found);
+      }
+    } else {
+      for (auto& l : sc.lights)
+        if (l->on) lights.push_back(l.get());
+    }
+    if (lights.empty()) return fail(BS_ERR_NOT_FOUND, "В модели нет включённых источников света");
+    Frame f = lights[0]->screen;
+    if (q.contains("screen") && !q["screen"].is_null()) {
+      const json& j = q["screen"];
+      double x[3], y[3];
+      if (!j.is_object() || !vec3(j.value("origin", json()), f.o) || !vec3(j.value("x", json()), x) ||
+          !vec3(j.value("y", json()), y))
+        return fail(BS_ERR_INVALID_ARG, "screen: ожидается {origin, x, y}");
+      double lx = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+      if (lx < 1e-12) return fail(BS_ERR_INVALID_ARG, "screen: нулевая ось x");
+      for (double& c : x) c /= lx;
+      double k = x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+      for (int i = 0; i < 3; ++i) y[i] -= k * x[i];
+      double ly = std::sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
+      if (ly < 1e-12) return fail(BS_ERR_INVALID_ARG, "screen: оси x и y параллельны");
+      for (double& c : y) c /= ly;
+      for (int i = 0; i < 3; ++i) f.x[i] = x[i], f.y[i] = y[i];
+      f.n[0] = x[1] * y[2] - x[2] * y[1], f.n[1] = x[2] * y[0] - x[0] * y[2], f.n[2] = x[0] * y[1] - x[1] * y[0];
+    }
+    std::vector<int64_t> only;
+    if (q.contains("bodies") && !q["bodies"].is_null()) only = q["bodies"].get<std::vector<int64_t>>();
+    auto occ = light::occluders(sc, only);
+    double r[4];
+    if (q.contains("rect") && !q["rect"].is_null()) {
+      auto v = q["rect"].get<std::vector<double>>();
+      if (v.size() != 4 || !(v[2] > v[0]) || !(v[3] > v[1]))
+        return fail(BS_ERR_INVALID_ARG, "rect: ожидается [u0, v0, u1, v1]");
+      std::copy(v.begin(), v.end(), r);
+    } else {
+      light::autoRect(occ, lights, f, r);
+    }
+    int px = q.value("pixels", 1024), samples = q.value("samples", 128);
+    if (px < 0 || px > 8192 || samples < 1 || samples > 4096)
+      return fail(BS_ERR_INVALID_ARG, "pixels: 0-8192, samples: 1-4096");
+    auto res = std::make_unique<bs_shadow>();
+    double U = r[2] - r[0], V = r[3] - r[1], step = std::max(U, V) / std::max(px, 1);
+    if (px > 0) {
+      res->map = light::shadowMap(sc, occ, lights, f, r, std::max(1, (int)std::lround(U / step)),
+                                  std::max(1, (int)std::lround(V / step)), samples);
+    } else {
+      res->map.frame = f;
+      std::copy(r, r + 4, res->map.rect);
+    }
+    int op = q.value("outline_pixels", 0);
+    if (op < 0 || op > 16384) return fail(BS_ERR_INVALID_ARG, "outline_pixels: 0-16384");
+    if (op > 0) {
+      json a = json::array();
+      for (auto* l : lights) {
+        double tol = 0;
+        json regions = json::array();
+        for (auto& g : light::shadowOutline(occ, *l, f, r, op, &tol))
+          regions.push_back({{"outer", g.outer}, {"holes", g.holes}});
+        a.push_back({{"light", l->id}, {"tolerance", tol}, {"regions", regions}});
+      }
+      res->outline = a.dump();
+    }
+    *out = res.release();
+    return ok();
+  } catch (const json::exception& e) {
+    return fail(BS_ERR_INVALID_ARG, std::string("Запрос тени: ") + e.what());
+  } catch (const std::bad_alloc&) {
+    return fail(BS_ERR_INTERNAL, "Не хватило памяти для расчёта тени");
+  }
+}
+BS_API int32_t bs_shadow_get(bs_shadow* s, bs_shadow_info* out) {
+  if (!s || !out) return fail(BS_ERR_INVALID_ARG, "shadow / out == NULL");
+  const Frame& f = s->map.frame;
+  for (int k = 0; k < 3; ++k) out->plane[k] = f.o[k], out->plane[3 + k] = f.x[k], out->plane[6 + k] = f.y[k], out->plane[9 + k] = f.n[k];
+  std::copy(s->map.rect, s->map.rect + 4, out->rect);
+  out->w = s->map.w, out->h = s->map.h;
+  out->lux = s->map.lux.empty() ? nullptr : s->map.lux.data();
+  out->open_lux = s->map.open.empty() ? nullptr : s->map.open.data();
+  out->outline_json = s->outline.empty() ? nullptr : s->outline.c_str();
+  return ok();
+}
+BS_API void bs_shadow_free(bs_shadow* s) { delete s; }
+
+BS_API bs_light_tracer* bs_light_tracer_new(bs_scene* s) {
+  if (!s) return nullptr;
+  return new bs_light_tracer{std::make_unique<light::Tracer>(s->s)};
+}
+BS_API void bs_light_tracer_free(bs_light_tracer* t) { delete t; }
+BS_API int32_t bs_light_tracer_options(bs_light_tracer* t, const char* text) {
+  if (!t) return fail(BS_ERR_INVALID_ARG, "tracer == NULL");
+  json q;
+  if (!parseJson(text, &q, false)) return BS_ERR_PARSE;
+  try {
+    light::TraceOptions o;
+    for (auto& r : q.value("selected", json::array())) o.selected.insert(r.get<std::string>());
+    o.exposure = std::clamp(q.value("exposure", o.exposure), 0.001, 1000.0);
+    o.ambient = std::clamp(q.value("ambient", o.ambient), 0.0, 1.0);
+    o.screens = q.value("screens", true);
+    t->t->setOptions(std::move(o));
+  } catch (const json::exception& e) {
+    return fail(BS_ERR_INVALID_ARG, std::string("Настройки света: ") + e.what());
+  }
+  return ok();
+}
+BS_API int32_t bs_light_tracer_start(bs_light_tracer* t, const bs_gpu_view* view, int32_t w, int32_t h, int32_t quality,
+                                     uint8_t* rgba, bs_light_done_cb done, void* user, int64_t token) {
+  if (!t || !view || !rgba || !done || w < 1 || h < 1) return fail(BS_ERR_INVALID_ARG, "bs_light_tracer_start");
+  t->t->start(*view, w, h, quality, rgba, [=](int32_t st) { done(user, token, st); });
+  return ok();
 }
 
 BS_API int32_t bs_job_cancel(int64_t job_id) {

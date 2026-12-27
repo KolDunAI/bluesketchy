@@ -13,6 +13,7 @@
 #include "doc/compute_cache.h"
 #include "doc/paint.h"
 #include "doc/document.h"
+#include "light/vec.h"
 #include "occt/occt_loader.h"
 #include "params/array_fn.h"
 
@@ -179,8 +180,8 @@ namespace {
 class Builder {
  public:
   Builder(geom::Kernel* k, ModelState& st, const std::map<int64_t, const FIn*>& sketches,
-          const ParamTable* params = nullptr)
-      : K(k), st(st), sketches(sketches), params_(params) {}
+          const ParamTable* params = nullptr, const LightMap* lights = nullptr)
+      : K(k), st(st), sketches(sketches), params_(params), lights_(lights) {}
 
   void run(const FIn& in, FeatureOut& out) {
     const std::string& t = in.type;
@@ -189,6 +190,7 @@ class Builder {
     if (t == "axis") return axisFeature(in, out);
     if (t == "point") return pointFeature(in, out);
     if (t == "ucs") return ucs(in, out);
+    if (t == "light") return lightSource(in, out);
     if (!K) return fail(out, "3D-модуль недоступен: " + occt::loadError());
     if (t == "extrude") return extrude(in, out);
     if (t == "revolve") return revolve(in, out);
@@ -214,6 +216,7 @@ class Builder {
   ModelState& st;
   const std::map<int64_t, const FIn*>& sketches;
   const ParamTable* params_ = nullptr;  // document parameters for function formulas
+  const LightMap* lights_ = nullptr;    // lights earlier in the timeline
 
   static void fail(FeatureOut& out, const std::string& msg) {
     out.status = "error";
@@ -1332,6 +1335,91 @@ class Builder {
     out.frameOk = true;
   }
 
+  // Light source (0.32): not geometry, st is left alone.
+  void lightSource(const FIn& in, FeatureOut& out) {
+    const json& p = in.p;
+    std::string err;
+    auto ref = [&](const char* key) {
+      return p.contains(key) && p[key].is_string() ? p[key].get<std::string>() : std::string();
+    };
+    auto l = std::make_shared<light::Light>();
+    l->id = in.id;
+    l->kind = p.value("kind", "led");
+    l->preset = ref("preset");
+    l->on = p.value("on", true);
+    l->lumens = num(p, "lumens", 10);
+    if (!(l->lumens >= 0)) return fail(out, "Световой поток не может быть отрицательным");
+    if (uint32_t c = paint::parseColor(ref("color"))) l->rgb = c >> 8;
+    else return fail(out, "Цвет света: ожидается #RRGGBB");
+    l->screenSize = num(p, "screen_size", 0);
+    if (!(l->screenSize >= 0)) return fail(out, "Размер экрана не может быть отрицательным");
+
+    if (l->kind == "object") {
+      l->shape = light::Light::Body;
+      std::string br = ref("body");
+      int64_t b = 0;
+      if (br.empty()) return fail(out, "Выберите тело, которое станет источником света");
+      if (!parseBodyRef(br, &b) || !st.bodies.count(b)) return fail(out, "Тело источника света не найдено");
+      l->body = b;
+      BodyMesh m;
+      K->mesh(st.bodies[b], 0.5, 0.5, &m);
+      if (!light::meshCentre(m, l->frame.o, &l->radius)) return fail(out, "У тела нет поверхности");
+      l->beam = 2 * light::kPi;
+    } else if (l->kind == "led" || l->kind == "candle") {
+      static const std::map<std::string, light::Light::Shape> shapes = {{"disc", light::Light::Disc},
+                                                                        {"rect", light::Light::Rect},
+                                                                        {"sphere", light::Light::Sphere},
+                                                                        {"cylinder", light::Light::Cylinder}};
+      auto sh = shapes.find(p.value("shape", "disc"));
+      if (sh == shapes.end()) return fail(out, "Неизвестная форма источника света");
+      l->shape = sh->second;
+      l->diameter = num(p, "diameter", 0);
+      l->width = num(p, "width", 0);
+      l->length = num(p, "length", 0);
+      l->beam = num(p, "beam", l->beam);
+      l->holderDiameter = num(p, "holder_diameter", 0);
+      l->holderHeight = num(p, "holder_height", 0);
+      if (l->diameter < 0 || l->width < 0 || l->length < 0 || l->holderDiameter < 0 || l->holderHeight < 0)
+        return fail(out, "Размеры источника света не могут быть отрицательными");
+      if (!(l->beam > 0) || l->beam > 2 * light::kPi + 1e-9) return fail(out, "Угол света должен быть от 0 до 360°");
+      Frame f;
+      std::string pl = ref("plane"), pt = ref("point");
+      if (!resolvePlane(pl.empty() ? "origin/xy" : pl, &f, &err)) return fail(out, err);
+      if (!pt.empty() && !point(pt, f.o, &err)) return fail(out, err);
+      l->place = f;
+      double u = num(p, "x", 0), v = num(p, "y", 0), h = num(p, "height", 0);
+      for (int k = 0; k < 3; ++k) f.o[k] += u * f.x[k] + v * f.y[k] + h * f.n[k];
+      if (l->kind != "candle" && p.value("flip", false))  // shines back at the plane
+        for (int k = 0; k < 3; ++k) f.n[k] = -f.n[k], f.y[k] = -f.y[k];
+      // Turn about the plane normal, then tilt away from it.
+      auto spin = [](double* a, double* b, double t) {
+        for (int k = 0; k < 3; ++k) {
+          double x = a[k], y = b[k];
+          a[k] = x * std::cos(t) + y * std::sin(t);
+          b[k] = y * std::cos(t) - x * std::sin(t);
+        }
+      };
+      spin(f.x, f.y, num(p, "turn", 0));
+      spin(f.n, f.x, num(p, "tilt", 0));
+      using L = light::Light;
+      double up = l->shape == L::Cylinder ? l->length / 2 : l->shape == L::Sphere ? l->diameter / 2 : 0;
+      if (l->holderDiameter > 0 && l->holderHeight > 0) {
+        // Placed by the bottom of the holder: a candle stands on its plane.
+        l->holderGap = up;
+        for (int k = 0; k < 3; ++k) f.o[k] += f.n[k] * (l->holderHeight + up);
+      }
+      l->frame = f;
+      l->radius = l->shape == L::Rect       ? std::hypot(l->width, l->length) / 2
+                  : l->shape == L::Cylinder ? std::hypot(l->diameter, l->length) / 2
+                                            : l->diameter / 2;
+    } else {
+      return fail(out, "Неизвестный вид источника света: " + l->kind);
+    }
+    std::string sr = ref("screen");
+    if (!resolvePlane(sr.empty() ? "origin/xy" : sr, &l->screen, &err)) return fail(out, "Экран: " + err);
+    out.light = l;
+  }
+
   void pointFeature(const FIn& in, FeatureOut& out) {
     std::string mode = in.p.value("mode", "vertex");
     auto refs = strList(in.p, "refs");
@@ -1968,12 +2056,15 @@ void Document::recompute() {
   geom::Kernel* K = nullptr;
   bool need3d = false;
   for (auto& in : plan)
-    if (in.preStatus.empty() && in.type != "sketch" && in.type != "plane" && in.type != "axis" && in.type != "point")
+    if (in.preStatus.empty() && in.type != "sketch" && in.type != "plane" && in.type != "axis" && in.type != "point" &&
+        in.type != "light")
+      need3d = true;
+    else if (in.preStatus.empty() && in.type == "light" && in.p.value("kind", "") == "object")
       need3d = true;
     else if (in.preStatus.empty() && (in.type == "axis" || in.type == "point" || in.type == "plane") &&
              in.p.dump().find("\"face:") != std::string::npos)
       need3d = true;
-    else if (in.preStatus.empty() && (in.type == "axis" || in.type == "point" || in.type == "plane" || in.type == "ucs") &&
+    else if (in.preStatus.empty() && (in.type == "axis" || in.type == "point" || in.type == "plane" || in.type == "ucs" || in.type == "light") &&
              (in.p.dump().find("\"edge:") != std::string::npos || in.p.dump().find("\"vertex:") != std::string::npos ||
               in.p.dump().find("\"face:") != std::string::npos || in.p.value("mode", "") == "along_path"))
       need3d = true;
@@ -2001,21 +2092,40 @@ void Document::recompute() {
   std::vector<FeatureOut> outs(plan.size());
   std::map<int64_t, ComputeCache::Entry> newCache;
   uint64_t key = 1469598103934665603ull;
-  Builder bld(K, st, sketches, &params_);
+  LightMap lights;
+  // Where a light stands, for the keys of features that refer to it: its
+  // brightness and colour do not change what they build.
+  std::map<int64_t, std::string> lightPlace;
+  static const std::regex featureRef("\"feature:(\\d+)");
+  Builder bld(K, st, sketches, &params_, &lights);
   int32_t total = (int32_t)plan.size();
   for (int32_t i = 0; i < total; ++i) {
     const FIn& in = plan[i];
     FeatureOut& out = outs[i];
-    key = fnv(key, in.keyText);
+    const bool isLight = in.type == "light";
+    uint64_t own = fnv(key, in.keyText);
+    if (!isLight) {
+      // What refers to a light depends on it; nothing else does.
+      if (!lightPlace.empty()) {
+        std::string text = in.p.dump();
+        for (std::sregex_iterator it(text.begin(), text.end(), featureRef), end; it != end; ++it) {
+          auto lit = lightPlace.find(std::stoll((*it)[1].str()));
+          if (lit != lightPlace.end()) own = fnv(own, lit->second);
+        }
+      }
+      key = own;
+    }
     if (!in.preStatus.empty()) {
+      if (isLight) lightPlace[in.id] = "none";
       out.status = in.preStatus;
       out.message = in.preMessage;
-      newCache[in.id] = ComputeCache::Entry{key, st, out};
+      newCache[in.id] = ComputeCache::Entry{own, st, out};
       continue;
     }
     if (in.type == "sketch") sketches[in.id] = &in;
     auto cit = cache_->byFeature.find(in.id);
-    bool hit = cit != cache_->byFeature.end() && cit->second.key == key;
+    bool hit = cit != cache_->byFeature.end() && cit->second.key == own;
+    if (isLight && hit) hit = cit->second.out.light != nullptr;  // not kept in the file
     // Refs: check, heal broken ones from hints, take fresh hints (state before this feature).
     std::optional<FIn> healed;
     json report, hints;
@@ -2041,13 +2151,13 @@ void Document::recompute() {
       }
     }
     if (hit) {
-      st = cit->second.after;
+      if (!isLight) st = cit->second.after;
       out = cit->second.out;
       if (refPass)
         for (auto& [r, h] : hints.items()) out.hints[r] = h;
     } else {
       if (recomputeAborted()) return;  // a newer edit will recompute
-      ++built;
+      if (!isLight) ++built;
       try {
         bld.run(healed ? *healed : in, out);
       } catch (const std::exception& e) {
@@ -2061,7 +2171,16 @@ void Document::recompute() {
         for (auto& [r, h] : hints.items()) out.hints[r] = h;
       }
     }
-    newCache[in.id] = ComputeCache::Entry{key, st, out};
+    if (isLight) {
+      lightPlace[in.id] = "none";
+      if (out.light) {
+        lights[in.id] = out.light;
+        json j = light::lightJson(*out.light);
+        for (const char* k : {"lumens", "color", "on", "preset", "beam"}) j.erase(k);
+        lightPlace[in.id] = j.dump();
+      }
+    }
+    newCache[in.id] = ComputeCache::Entry{own, st, out};
     post(BS_EV_RECOMPUTE_PROGRESS, in.id, (int64_t)(i + 1) | ((int64_t)total << 32));
     flushEvents();
   }
@@ -2081,6 +2200,7 @@ void Document::recompute() {
   for (int32_t i = 0; i < total; ++i) {
     const FIn& in = plan[i];
     const FeatureOut& out = outs[i];
+    if (out.light) sc->lights.push_back(out.light);
     if (!out.frameOk) continue;
     const Frame& fr = out.frame;
     if (in.type == "plane") {
@@ -2223,6 +2343,8 @@ void Document::filterHiddenLocked(Scene& sc) const {
   w.erase(std::remove_if(w.begin(), w.end(), [&](auto& x) { return hidden.count(x.featureId) > 0; }), w.end());
   auto& d = sc.datums;
   d.erase(std::remove_if(d.begin(), d.end(), [&](auto& x) { return hidden.count(x.d.feature_id) > 0; }), d.end());
+  auto& l = sc.lights;
+  l.erase(std::remove_if(l.begin(), l.end(), [&](auto& x) { return hidden.count(x->id) > 0; }), l.end());
 }
 
 // Swaps painted bodies for copies with colours (kept while neither the mesh
@@ -2246,6 +2368,11 @@ void Document::publishSceneLocked() {
   filterHiddenLocked(*sc);
   paintSceneLocked(*sc);
   for (auto& m : overlay_) sc->bodies.push_back(m);
+  if (overlayLight_) {
+    auto& l = sc->lights;
+    l.erase(std::remove_if(l.begin(), l.end(), [&](auto& x) { return x->id == overlayLight_->id; }), l.end());
+    l.push_back(overlayLight_);
+  }
   sc->version = ++sceneVersion_;
   scene_ = sc;
 }
@@ -2324,8 +2451,9 @@ void Document::previewClear() {
   bool changed = false;
   {
     std::lock_guard<std::mutex> l(sceneMu_);
-    if (!overlay_.empty()) {
+    if (!overlay_.empty() || overlayLight_) {
       overlay_.clear();
+      overlayLight_.reset();
       publishSceneLocked();
       changed = true;
     }
@@ -2347,6 +2475,8 @@ void Document::runPreview() {
   std::vector<std::shared_ptr<const BodyMesh>> meshes;
   int32_t status = BS_OK;
   bool solid = req->in.type != "sketch" && req->in.type != "plane";
+  bool isLight = req->in.type == "light";
+  std::shared_ptr<const light::Light> lamp;
   geom::Kernel* K = solid ? occt::kernel() : nullptr;
   if (solid && !K) {
     status = BS_ERR_NO_3D;
@@ -2363,7 +2493,10 @@ void Document::runPreview() {
         if (f.type == "sketch") sketches[f.id] = &f;
     ModelState before = st;
     FeatureOut out;
-    Builder bld(K, st, sketches, &params_);
+    LightMap lights;
+    for (auto& [id, e] : cache_->byFeature)
+      if (e.out.light) lights[id] = e.out.light;
+    Builder bld(K, st, sketches, &params_, &lights);
     try {
       if (req->in.hints.is_object() && !req->in.hints.empty()) {  // same healing as the recompute
         RefCtx ctx{K, st, sketches};
@@ -2376,6 +2509,8 @@ void Document::runPreview() {
     }
     if (out.status == "error") {
       status = BS_ERR_INVALID_ARG;
+    } else if (isLight) {
+      lamp = out.light;
     } else {
       uint32_t flags = BS_BODY_VISIBLE | (req->operation == "cut" ? BS_BODY_PREVIEW_CUT : BS_BODY_PREVIEW);
       for (int64_t bid : out.bodies) {
@@ -2405,6 +2540,7 @@ void Document::runPreview() {
   {
     std::lock_guard<std::mutex> l(sceneMu_);
     overlay_ = std::move(meshes);
+    overlayLight_ = lamp;
     publishSceneLocked();
   }
   post(BS_EV_SCENE_UPDATED, (int64_t)scene()->version, 0);

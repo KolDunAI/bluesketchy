@@ -98,18 +98,8 @@ void _dashed(ui.Canvas c, ui.Offset a, ui.Offset b, ui.Paint p, {double on = 5, 
   }
 }
 
-/// Вид сцены. [view] — имя из [kAgentViews] или {dir, up}.
-Future<(Uint8List, Map<String, Object?>)> renderModelPng(
-  Scene scene,
-  Object? view, {
-  int width = 900,
-  int height = 680,
-  String labels = 'bodies',
-  bool hidden = true,
-  bool sketches = true,
-  Set<String> highlight = const {},
-}) async {
-  final w = width.clamp(200, 1600), h = height.clamp(200, 1600);
+/// Имя вида, направление на зрителя и оси экрана: вправо и вверх.
+(String, List<double>, List<double>, List<double>) _viewAxes(Object? view) {
   List<double> dir, up;
   String name;
   if (view is Map) {
@@ -127,7 +117,111 @@ Future<(Uint8List, Map<String, Object?>)> renderModelPng(
   final n = _unit(dir);
   if (math.sqrt(_dot(_cross(up, n), _cross(up, n))) < 1e-6) up = [0, 1, 0];
   final r = _unit(_cross(up, n));
-  final u = _cross(n, r);
+  return (name, n, r, _cross(n, r));
+}
+
+Future<ui.Image> _image(Uint8List rgba, int w, int h) async {
+  final buf = await ui.ImmutableBuffer.fromUint8List(rgba);
+  final desc = ui.ImageDescriptor.raw(buf, width: w, height: h, pixelFormat: ui.PixelFormat.rgba8888);
+  final codec = await desc.instantiateCodec();
+  final im = (await codec.getNextFrame()).image;
+  codec.dispose();
+  desc.dispose();
+  buf.dispose();
+  return im;
+}
+
+/// Сцена, освещённая её источниками, с тенями — как в режиме «Свет и тени».
+Future<(Uint8List, Map<String, Object?>)> renderLitPng(Scene scene, Object? view, {int width = 900, int height = 680}) async {
+  final w = width.clamp(200, 1600), h = height.clamp(200, 1600);
+  if (!scene.lights.any((l) => l.on)) throw StateError('Нет включённых источников света: add_feature("light", …)');
+  final (name, n, r, u) = _viewAxes(view);
+  var x0 = double.infinity, y0 = double.infinity, x1 = -double.infinity, y1 = -double.infinity;
+  void grow(List<double> p) {
+    final a = _dot(p, r), b = _dot(p, u);
+    x0 = math.min(x0, a);
+    x1 = math.max(x1, a);
+    y0 = math.min(y0, b);
+    y1 = math.max(y1, b);
+  }
+
+  for (final l in scene.lights) {
+    grow(l.position);
+  }
+  for (final b in scene.bodies) {
+    for (var i = 0; i < 8; i++) {
+      grow([for (var k = 0; k < 3; k++) (i >> k & 1 == 0 ? b.bboxMin : b.bboxMax)[k]]);
+    }
+  }
+  // вокруг модели — место для тени
+  final scale = 0.6 * math.min(w / math.max(x1 - x0, 1), h / math.max(y1 - y0, 1));
+  final t = scene.lightTracer() ?? (throw StateError('Ядро не умеет считать свет'));
+  final Uint8List? px;
+  try {
+    px = await t.render(
+      m: [
+        for (final v in r) v * scale, w / 2 - (x0 + x1) / 2 * scale, //
+        for (final v in u) -v * scale, h / 2 + (y0 + y1) / 2 * scale,
+        ...n, 0,
+      ],
+      width: w.toDouble(),
+      height: h.toDouble(),
+      w: w,
+      h: h,
+    );
+  } finally {
+    t.dispose();
+  }
+  if (px == null) throw StateError('Расчёт света прерван');
+  final im = await _image(px, w, h);
+  final rec = ui.PictureRecorder();
+  final c = ui.Canvas(rec)..drawColor(const ui.Color(0xFF101B2B), ui.BlendMode.src);
+  c.drawImage(im, ui.Offset.zero, ui.Paint());
+  _Labels(c, ui.Size(w.toDouble(), h.toDouble())).text('$name  ·  свет и тени', const ui.Offset(12, 8), color: const ui.Color(0xFFE8EEF6));
+  final png = await _png(rec, w, h);
+  im.dispose();
+  return (png, {'view': name, 'mm_per_px': double.parse((1 / scale).toStringAsPrecision(3))});
+}
+
+/// Карта тени: светлое — на свету, тёмное — в тени; v вверх.
+Future<Uint8List> renderShadowPng(ShadowMap m) async {
+  final w = m.w, h = m.h;
+  final px = Uint8List(w * h * 4);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final i = (h - 1 - y) * w + x, o = (y * w + x) * 4;
+      final v = m.openLux[i] <= 0 ? 0x70 : (245 - 215 * m.shade(i)).round();
+      px[o] = px[o + 1] = px[o + 2] = v;
+      px[o + 3] = 255;
+    }
+  }
+  final im = await _image(px, w, h);
+  final rec = ui.PictureRecorder();
+  final c = ui.Canvas(rec)..drawImage(im, ui.Offset.zero, ui.Paint());
+  String f(double v) => v.toStringAsFixed(1);
+  _Labels(c, ui.Size(w.toDouble(), h.toDouble())).tag(
+    'u ${f(m.rect[0])} … ${f(m.rect[2])} мм, v ${f(m.rect[1])} … ${f(m.rect[3])} мм',
+    ui.Offset(w / 2, 12),
+    const ui.Color(0xFF3B4654),
+  );
+  final png = await _png(rec, w, h);
+  im.dispose();
+  return png;
+}
+
+/// Вид сцены. [view] — имя из [kAgentViews] или {dir, up}.
+Future<(Uint8List, Map<String, Object?>)> renderModelPng(
+  Scene scene,
+  Object? view, {
+  int width = 900,
+  int height = 680,
+  String labels = 'bodies',
+  bool hidden = true,
+  bool sketches = true,
+  Set<String> highlight = const {},
+}) async {
+  final w = width.clamp(200, 1600), h = height.clamp(200, 1600);
+  final (name, n, r, u) = _viewAxes(view);
 
   final bodies = [
     for (var i = 0; i < scene.bodies.length; i++)

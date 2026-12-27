@@ -38,7 +38,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 
 #define BS_API_VERSION_MAJOR 0
-#define BS_API_VERSION_MINOR 31
+#define BS_API_VERSION_MINOR 32
 #define BS_API_VERSION_PATCH 0
 /* major*10000 + minor*100 + patch */
 BS_API int32_t bs_api_version(void);
@@ -904,6 +904,52 @@ BS_API int32_t bs_gpu_render2(const bs_gpu_view* view, const bs_gpu_draw* draws,
                               const bs_gpu_line_draw* lines, int32_t n_lines, float depth_bias,
                               int32_t color_w, int32_t color_h, uint8_t* color_out,
                               int32_t id_w, int32_t id_h, int32_t* id_out);
+
+/* ------------------------------------------------------------------ */
+/* Light and shadow (API 0.32)                                         */
+/* ------------------------------------------------------------------ */
+/* A light source is a timeline feature of type "light" (params: docs/ffi-api.md,
+ * section 12.2). It is not geometry: no body, not exported, no booleans. */
+
+/* Resolved lights of a scene: [{"id","kind","on","position","direction",...}]. */
+BS_API int32_t bs_scene_lights_json(bs_scene* scene, char** out_json);
+
+typedef struct bs_shadow bs_shadow;
+typedef struct bs_shadow_info {
+  double plane[12];         /* origin, x, y, normal of the screen */
+  double rect[4];           /* u0 v0 u1 v1 on the screen, mm */
+  int32_t w, h;             /* row 0 is at v0 */
+  const float* lux;         /* w*h, illuminance with the model; NULL if pixels = 0 */
+  const float* open_lux;    /* w*h, the same without the model: shadow = 1 - lux/open_lux */
+  const char* outline_json; /* NULL if outline_pixels = 0 */
+} bs_shadow_info;
+/* Shadow of the model on a plane. SYNCHRONOUS (milliseconds to about a
+ * second), any thread. Request, all fields optional:
+ * {"lights":[feature ids], "screen":{"origin","x","y"}, "rect":[u0,v0,u1,v1],
+ *  "pixels":1024, "samples":128, "bodies":[ids], "outline_pixels":0}
+ * outline_json: [{"light","tolerance","regions":[{"outer","holes"}]}], the
+ * shadow as if the light were a point at its centre, in screen mm. */
+BS_API int32_t bs_shadow_compute(bs_scene* scene, const char* request_json, bs_shadow** out);
+/* Pointers live until bs_shadow_free. */
+BS_API int32_t bs_shadow_get(bs_shadow* shadow, bs_shadow_info* out);
+BS_API void bs_shadow_free(bs_shadow* shadow);
+
+/* The 3D view lit by the scene's lights, with shadows. Runs on the CPU in a
+ * thread of its own; the tracer keeps the scene alive. */
+typedef struct bs_light_tracer bs_light_tracer;
+typedef void (*bs_light_done_cb)(void* user, int64_t token, int32_t status);
+BS_API bs_light_tracer* bs_light_tracer_new(bs_scene* scene);
+/* Cancels, waits and calls the callbacks still due before returning. */
+BS_API void bs_light_tracer_free(bs_light_tracer* tracer);
+/* {"selected":[refs], "exposure":1, "ambient":0.1, "screens":true}; used from the next start. */
+BS_API int32_t bs_light_tracer_options(bs_light_tracer* tracer, const char* options_json);
+/* Draws the view into rgba (w*h*4, premultiplied, top row first), which must
+ * stay valid until the callback for this token. quality 0: while moving, 1:
+ * final. A newer start cancels the running one (status BS_ERR_CANCELLED).
+ * view: m, width and height are used. The callback comes from any thread. */
+BS_API int32_t bs_light_tracer_start(bs_light_tracer* tracer, const bs_gpu_view* view, int32_t w, int32_t h,
+                                     int32_t quality, uint8_t* rgba, bs_light_done_cb done, void* user,
+                                     int64_t token);
 
 #ifdef __cplusplus
 }

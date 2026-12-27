@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -163,6 +164,8 @@ class Document {
   std::shared_ptr<const Scene> scene();
   // B-rep bodies of the last published scene (body id -> shape).
   std::shared_ptr<const BodyShapes> shapes();
+  // Bodies turned into light sources: not physical, left out of "export all".
+  std::set<int64_t> glowingBodies();
   void requestRecompute();
   // Lightweight preview (tool body only, coarse mesh) shown on top of the scene.
   Status preview(const std::string& type, const json& params, int64_t replaceId, int64_t* token);
@@ -275,6 +278,7 @@ class Document {
   std::shared_ptr<const Scene> scene_;      // base + preview overlay
   std::shared_ptr<const Scene> baseScene_;  // last recompute
   std::vector<std::shared_ptr<const BodyMesh>> overlay_;
+  std::shared_ptr<const light::Light> overlayLight_;  // light being placed or edited (id 0 = new)
   std::shared_ptr<const paint::Resolved> paintNow_;  // sceneMu_
   std::map<std::string, double> paintPoints_;        // z of the vertices used by rules; sceneMu_
   struct PaintedMesh {

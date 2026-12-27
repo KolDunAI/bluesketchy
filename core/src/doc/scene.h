@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "bluesketch.h"
+#include "doc/frame.h"
+#include "light/light.h"
 
 namespace bs {
 
@@ -44,22 +46,12 @@ struct Scene {
   std::vector<std::shared_ptr<const BodyMesh>> bodies;  // shared with the mesh cache
   std::vector<DatumItem> datums;
   std::vector<SketchWire> sketches;
+  std::vector<std::shared_ptr<const light::Light>> lights;
 };
 
 // What a bs_scene* points to: a strong reference.
 struct SceneHandle {
   std::shared_ptr<const Scene> scene;
-};
-
-// 3D frame of a sketch plane.
-struct Frame {
-  double o[3] = {0, 0, 0};
-  double x[3] = {1, 0, 0};
-  double y[3] = {0, 1, 0};
-  double n[3] = {0, 0, 1};
-  void toWorld(double u, double v, double out[3]) const {
-    for (int k = 0; k < 3; ++k) out[k] = o[k] + u * x[k] + v * y[k];
-  }
 };
 
 }  // namespace bs
