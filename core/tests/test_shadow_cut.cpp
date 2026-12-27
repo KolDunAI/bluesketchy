@@ -1,4 +1,4 @@
-// Cutting a body with light (0.32), through the C ABI. The result is checked
+// Cutting a body with light (0.34), through the C ABI. The result is checked
 // with the independent shadow calculation (bs_shadow_compute).
 #include <algorithm>
 #include <array>

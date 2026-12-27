@@ -2080,10 +2080,14 @@ void Document::recompute() {
   uint64_t rev;
   int32_t limit;  // features at or after this index keep their old results
   std::unique_ptr<SeedFile> seed;  // first recompute after opening a file with a cache
+  std::map<std::string, double> points;  // vertices the paint rules refer to -> z
   {
     std::lock_guard<std::recursive_mutex> lock(mu);
     rev = revision_;
     seed = std::move(seed_);
+    for (auto& r : paint_)
+      for (const char* k : {"from_ref", "to_ref"})
+        if (r.contains(k) && r[k].is_string() && r[k].get<std::string>().rfind("vertex:", 0) == 0) points[r[k]] = 0;
     post(BS_EV_RECOMPUTE_STARTED, (int64_t)rev, 0);
     limit = (int32_t)features_.size();
     if (session_) limit = std::min(limit, indexOf(session_->featureId) + 1);
@@ -2361,6 +2365,20 @@ void Document::recompute() {
   } else if (!K) {
     cache_->meshes.clear();
   }
+  for (auto it = points.begin(); it != points.end();) {
+    const size_t slash = it->first.find('/');
+    auto b = slash == std::string::npos ? st.bodies.end() : st.bodies.find(std::atoll(it->first.c_str() + 7));
+    double p[3];
+    bool ok = false;
+    if (K && b != st.bodies.end()) {
+      if (!klock.owns_lock()) klock.lock();
+      const auto names = K->vertexNames(b->second);
+      const auto n = std::find(names.begin(), names.end(), it->first.substr(slash + 1));
+      ok = n != names.end() && K->vertexPos(b->second, (int)(n - names.begin()), p);
+    }
+    if (ok) (it++)->second = p[2];
+    else it = points.erase(it);
+  }
   if (klock.owns_lock()) klock.unlock();
   auto shapes = std::make_shared<BodyShapes>(st.bodies);
 
@@ -2407,7 +2425,8 @@ void Document::recompute() {
       // only re-checks after a projection sync keeps that).
       pub->sameAsFile = built == 0 && (seeded || (published_ && published_->sameAsFile));
       published_ = pub;
-      paintNow_ = resolvedPaint();
+      paintPoints_ = std::move(points);
+      paintNow_ = resolvedPaint(*baseScene_, paintPoints_);
       publishSceneLocked();
     }
     post(BS_EV_SCENE_UPDATED, (int64_t)scene_->version, 0);
@@ -2660,7 +2679,7 @@ void Document::seedFromFile(std::unique_ptr<SeedFile> seed) {
     auto sc = std::make_shared<Scene>(*baseScene_);
     for (auto& m : seed->meshes) sc->bodies.push_back(m.mesh);
     baseScene_ = sc;
-    paintNow_ = resolvedPaint();
+    paintNow_ = resolvedPaint(*baseScene_, paintPoints_);
     publishSceneLocked();
   }
   seed_ = std::move(seed);
@@ -2918,6 +2937,37 @@ Status Document::currentBodies(std::map<int64_t, geom::ShapeP>* out) {
   return Status::Ok();
 }
 
+Status Document::distance(const std::string& a, const std::string& b, double* out) {
+  std::map<int64_t, geom::ShapeP> bodies;
+  Status s = currentBodies(&bodies);
+  if (!s.ok()) return s;
+  geom::Kernel* K = occt::kernel();
+  if (!K) return Status::Err(BS_ERR_NO_3D, occt::loadError());
+  std::lock_guard<std::mutex> kl(occt::kernelMutex());
+  geom::ShapeP sh[2];
+  int idx[2] = {-1, -1};
+  char kind[2];
+  for (int k = 0; k < 2; ++k) {
+    const std::string& r = k ? b : a;
+    const size_t colon = r.find(':'), slash = r.find('/');
+    const std::string t = r.substr(0, colon == std::string::npos ? 0 : colon);
+    if (t != "body" && t != "face" && t != "edge" && t != "vertex")
+      return Status::Err(BS_ERR_INVALID_ARG, "Расстояние измеряется между объектами, гранями, рёбрами и вершинами");
+    auto it = bodies.find(std::atoll(r.c_str() + colon + 1));
+    if (it == bodies.end()) return Status::Err(BS_ERR_NOT_FOUND, "Выбранного нет на модели");
+    sh[k] = it->second;
+    kind[k] = t[0];
+    if (t == "body") continue;
+    const auto names = t == "face" ? K->faceNames(sh[k]) : t == "edge" ? K->edgeNames(sh[k]) : K->vertexNames(sh[k]);
+    const auto n = std::find(names.begin(), names.end(), slash == std::string::npos ? "" : r.substr(slash + 1));
+    if (n == names.end()) return Status::Err(BS_ERR_NOT_FOUND, "Выбранного нет на модели");
+    idx[k] = (int)(n - names.begin());
+  }
+  if (!K->distance(sh[0], kind[0], idx[0], sh[1], kind[1], idx[1], out))
+    return Status::Err(BS_ERR_INTERNAL, "Не удалось измерить расстояние");
+  return Status::Ok();
+}
+
 Status Document::sceneBefore(int64_t fid, std::shared_ptr<const Scene>* out) {
   std::shared_ptr<const PublishedStates> pub;
   std::shared_ptr<const Scene> base;
@@ -2963,7 +3013,12 @@ Status Document::sceneBefore(int64_t fid, std::shared_ptr<const Scene>* out) {
   {
     std::lock_guard<std::recursive_mutex> lock(mu);
     filterHiddenLocked(*sc);
-    const auto now = resolvedPaint();
+    std::map<std::string, double> points;
+    {
+      std::lock_guard<std::mutex> l(sceneMu_);
+      points = paintPoints_;
+    }
+    const auto now = resolvedPaint(*sc, points);
     if (!now->rules.empty())
       for (auto& b : sc->bodies)
         if (auto p = paint::paintMesh(*b, *now)) b = p;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <map>
 #include <tuple>
 
@@ -94,6 +95,54 @@ bool matchesBody(const Rule& r, const BodyMesh& m) {
   for (int f = 0; f < m.nFaces; ++f)
     if (matchFace(r, m.bodyId, faceName(m, f))) return true;
   return false;
+}
+
+bool refHeights(const Scene& base, const std::map<std::string, double>& points, const std::string& ref, double z[2]) {
+  z[0] = std::numeric_limits<double>::infinity();
+  z[1] = -z[0];
+  auto add = [&](double v) { z[0] = std::min(z[0], v), z[1] = std::max(z[1], v); };
+  auto it = points.find(ref);
+  if (it != points.end()) {
+    add(it->second);
+  } else if (ref == "origin" || ref == "origin/xy") {
+    add(0);
+  } else if (ref.rfind("feature:", 0) == 0) {
+    for (auto& d : base.datums)
+      if (d.ref == ref) {
+        const double* u = d.d.dir1;
+        const double* v = d.d.dir2;
+        if (d.d.type == BS_DATUM_POINT || (d.d.type == BS_DATUM_PLANE && std::fabs(u[2]) < 1e-9 && std::fabs(v[2]) < 1e-9))
+          add(d.d.origin[2]);
+      }
+  } else {
+    int64_t body = 0;
+    std::string name;
+    const bool face = parseFaceRef(ref, &body, &name);
+    Rule r;
+    r.kind = Rule::Face;
+    r.id = body;
+    r.face = name;
+    for (auto& b : base.bodies) {
+      if (!b) continue;
+      const BodyMesh& m = *b;
+      if (ref == "body:" + std::to_string(m.bodyId)) {
+        for (size_t i = 2; i < m.positions.size(); i += 3) add(m.positions[i]);
+      } else if (face && body == m.bodyId) {
+        std::vector<char> hit(std::max(m.nFaces, 0));
+        for (int f = 0; f < m.nFaces; ++f) hit[f] = matchFace(r, m.bodyId, faceName(m, f));
+        for (size_t t = 0; t < m.triFace.size() && t * 3 + 2 < m.indices.size(); ++t)
+          if (m.triFace[t] >= 0 && m.triFace[t] < (int)hit.size() && hit[m.triFace[t]])
+            for (int k = 0; k < 3; ++k) add(m.positions[m.indices[t * 3 + k] * 3 + 2]);
+      } else if (ref.rfind("edge:", 0) == 0) {
+        for (size_t s = 0; s < m.segEdge.size() && s * 6 + 5 < m.edgePositions.size(); ++s) {
+          int e = m.segEdge[s];
+          if (e >= 0 && e < (int)m.edgeRefs.size() && m.edgeRefs[e] == ref)
+            add(m.edgePositions[s * 6 + 2]), add(m.edgePositions[s * 6 + 5]);
+        }
+      }
+    }
+  }
+  return z[0] <= z[1];
 }
 
 std::vector<double> cutHeights(const Resolved& r, double zmin, double zmax) {

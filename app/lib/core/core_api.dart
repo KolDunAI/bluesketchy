@@ -245,7 +245,7 @@ enum FeatureType {
   pipe,
   // 0.31
   light,
-  // 0.32
+  // 0.34
   shadowCut('shadow_cut');
 
   const FeatureType([this._wire]);
@@ -1555,6 +1555,9 @@ abstract class CoreDocument {
 
   /// Правила покраски (0.30).
   List<PaintRule> paint();
+
+  /// Расстояние в мм между `body:`, `face:`, `edge:`, `vertex:` (0.31).
+  double distance(String refA, String refB);
 
   /// Заменить все правила, один шаг отмены.
   void setPaint(List<PaintRule> rules);

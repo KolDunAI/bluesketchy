@@ -731,7 +731,7 @@ class ModelViewState extends State<ModelView> {
       final r = touch ? 14.0 : 8.0;
       final center = _size.center(Offset.zero);
       PickLine? best;
-      var bd = r;
+      var bd = r, bz = double.negativeInfinity;
       for (final l in widget.pickLines) {
         final a = _cam.project(l.a[0], l.a[1], l.a[2], center);
         final b = _cam.project(l.b[0], l.b[1], l.b[2], center);
@@ -741,8 +741,10 @@ class ModelViewState extends State<ModelView> {
           Offset(b.$1, b.$2),
           infinite: l.infinite,
         );
-        if (d < bd) {
+        // одна за другой (вид сверху) — берётся ближняя
+        if (d < bd - 1 || (d < bd + 1 && d < r && a.$3 > bz)) {
           bd = d;
+          bz = a.$3;
           best = l;
         }
       }

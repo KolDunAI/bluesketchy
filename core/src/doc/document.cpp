@@ -310,11 +310,27 @@ Status Document::setPaint(const json& rules) {
       if (!r.contains("feature") || !r["feature"].is_number_integer()) return bad("нет номера операции");
       n["feature"] = r["feature"];
     } else if (kind == "height") {
-      double v[2] = {0, 0};
-      bool has[2] = {false, false};
-      const char* key[2] = {"from", "to"};
+      // Ends: an expression, or a reference with the expression as an offset
+      // from it; "distance" replaces "to" and is counted from "from".
+      double v[3] = {0, 0, 0};
+      bool has[3] = {false, false, false}, ref[2] = {false, false};
+      const char* key[3] = {"from", "to", "distance"};
       for (int k = 0; k < 2; ++k) {
-        n[key[k]] = nullptr;
+        const std::string rk = std::string(key[k]) + "_ref", sk = std::string(key[k]) + "_side";
+        if (!r.contains(rk) || r[rk].is_null()) continue;
+        const std::string t = r[rk].is_string() ? r[rk].get<std::string>() : "";
+        if (t != "origin" && t != "origin/xy" && t.rfind("body:", 0) && t.rfind("face:", 0) && t.rfind("edge:", 0) &&
+            t.rfind("vertex:", 0) && t.rfind("feature:", 0))
+          return bad(rk + ": нужна ссылка на объект, грань, ребро или точку");
+        n[rk] = t;
+        ref[k] = true;
+        if (r.contains(sk) && !r[sk].is_null()) {
+          if (r[sk] != "bottom" && r[sk] != "top") return bad(sk + ": bottom или top");
+          n[sk] = r[sk];
+        }
+      }
+      for (int k = 0; k < 3; ++k) {
+        if (k < 2) n[key[k]] = nullptr;
         if (!r.contains(key[k]) || r[key[k]].is_null()) continue;
         const json& x = r[key[k]];
         if (!x.is_string() && !x.is_number()) return bad(std::string(key[k]) + ": ожидается длина");
@@ -329,8 +345,14 @@ Status Document::setPaint(const json& rules) {
         v[k] = q.v;
         has[k] = true;
       }
-      if (!has[0] && !has[1]) return bad("задайте высоту «от» или «до»");
-      if (has[0] && has[1] && v[1] <= v[0]) return bad("«до» должно быть больше «от»");
+      if (has[2]) {
+        if (has[1] || ref[1]) return bad("нужно одно из двух: «до» или расстояние");
+        if (!has[0] && !ref[0]) return bad("расстояние считается от «от»: задайте его");
+        if (std::fabs(v[2]) < 1e-9) return bad("расстояние равно нулю");
+      } else if (!has[0] && !has[1] && !ref[0] && !ref[1]) {
+        return bad("задайте высоту «от» или «до»");
+      }
+      if (has[0] && has[1] && !ref[0] && !ref[1] && v[1] <= v[0]) return bad("«до» должно быть больше «от»");
     } else if (kind != "all") {
       return bad("неизвестный вид " + kind);
     }
@@ -359,15 +381,51 @@ bool paintHeight(const ParamTable& params, const json& r, const char* key, doubl
   *out = q.v;
   return true;
 }
+// Both ends of a height rule in mm; an open end is infinite.
+bool paintSpan(const ParamTable& params, const json& r, const Scene& base, const std::map<std::string, double>& points,
+               double z[2], std::string* err) {
+  const double inf = std::numeric_limits<double>::infinity();
+  const char* key[2] = {"from", "to"};
+  bool ref[2];
+  double h[2][2], off[2], dist = 0;
+  const bool byDist = r.contains("distance") && r["distance"].is_string();
+  if (byDist && !paintHeight(params, r, "distance", 0, &dist, err)) return false;
+  for (int k = 0; k < 2; ++k) {
+    const std::string rk = std::string(key[k]) + "_ref";
+    ref[k] = r.contains(rk) && r[rk].is_string();
+    if (!paintHeight(params, r, key[k], ref[k] ? 0 : k ? inf : -inf, &off[k], err)) return false;
+    if (ref[k] && !paint::refHeights(base, points, r[rk].get<std::string>(), h[k])) {
+      if (err) *err = k ? "«До»: выбранного больше нет на модели" : "«От»: выбранного больше нет на модели";
+      return false;
+    }
+  }
+  // Without a side both chosen things are painted too, whichever is higher.
+  const bool down = byDist ? dist < 0 : ref[0] && ref[1] && h[0][0] + h[0][1] > h[1][0] + h[1][1];
+  for (int k = 0; k < 2; ++k) {
+    z[k] = off[k];
+    if (!ref[k]) continue;
+    const std::string side = r.value(std::string(key[k]) + "_side", "");
+    z[k] += h[k][side == "top" ? 1 : side == "bottom" ? 0 : (k == 1) != down];
+  }
+  if (byDist) z[1] = z[0] + dist;
+  if ((byDist || ref[0] || ref[1]) && z[1] < z[0]) std::swap(z[0], z[1]);
+  // Mesh heights are floats: 1.8 comes back as 1.79999995.
+  for (int k = 0; k < 2; ++k)
+    if (std::isfinite(z[k])) z[k] = std::round(z[k] * 1e5) / 1e5;
+  if (z[1] - z[0] < 1e-4) {
+    if (err) *err = ref[0] || ref[1] ? "Начало и конец на одной высоте" : "«до» должно быть больше «от»";
+    return false;
+  }
+  return true;
+}
 // Operations that place whole copies: their faces keep the names of the source.
 bool copiesBodies(const std::string& t) {
   return t.rfind("pattern_", 0) == 0 || t == "mirror_body" || t == "move_body" || t == "split_body";
 }
 }  // namespace
 
-std::shared_ptr<const paint::Resolved> Document::resolvedPaint() const {
+std::shared_ptr<const paint::Resolved> Document::resolvedPaint(const Scene& base, const std::map<std::string, double>& points) const {
   auto out = std::make_shared<paint::Resolved>();
-  const double inf = std::numeric_limits<double>::infinity();
   for (auto& r : paint_) {
     paint::Rule x;
     try {
@@ -388,9 +446,9 @@ std::shared_ptr<const paint::Resolved> Document::resolvedPaint() const {
         if (!paint::parseFaceRef(r.at("ref").get<std::string>(), &x.id, &x.face)) continue;
       } else if (kind == "height") {
         x.kind = paint::Rule::Height;
-        if (!paintHeight(params_, r, "from", -inf, &x.z0, nullptr) || !paintHeight(params_, r, "to", inf, &x.z1, nullptr) ||
-            !(x.z1 > x.z0))
-          continue;
+        double z[2];
+        if (!paintSpan(params_, r, base, points, z, nullptr)) continue;
+        x.z0 = z[0], x.z1 = z[1];
       } else {
         continue;  // from a newer version: kept in the file, not shown
       }
@@ -406,13 +464,26 @@ std::shared_ptr<const paint::Resolved> Document::resolvedPaint() const {
   return out;
 }
 
-json Document::paintJson() {
+std::shared_ptr<const paint::Resolved> Document::resolvedPaint() {
   std::shared_ptr<const Scene> base;
+  std::map<std::string, double> points;
   {
     std::lock_guard<std::mutex> l(sceneMu_);
     base = baseScene_;
+    points = paintPoints_;
   }
-  const auto now = resolvedPaint();
+  return resolvedPaint(*base, points);
+}
+
+json Document::paintJson() {
+  std::shared_ptr<const Scene> base;
+  std::map<std::string, double> points;
+  {
+    std::lock_guard<std::mutex> l(sceneMu_);
+    base = baseScene_;
+    points = paintPoints_;
+  }
+  const auto now = resolvedPaint(*base, points);
   json out = json::array();
   size_t k = 0;  // resolvedPaint skips rules it cannot use, in order
   for (auto& r : paint_) {
@@ -421,14 +492,10 @@ json Document::paintJson() {
     bool usable = true;
     if (r.value("kind", "") == "height") {
       double z[2];
-      usable = paintHeight(params_, r, "from", 0, &z[0], &err) && paintHeight(params_, r, "to", 0, &z[1], &err);
+      usable = paintSpan(params_, r, *base, points, z, &err);
       if (usable) {
-        x["from_value"] = r["from"].is_string() ? json(z[0]) : json(nullptr);
-        x["to_value"] = r["to"].is_string() ? json(z[1]) : json(nullptr);
-        if (r["from"].is_string() && r["to"].is_string() && z[1] <= z[0]) {
-          usable = false;
-          err = "«до» должно быть больше «от»";
-        }
+        x["from_value"] = std::isfinite(z[0]) ? json(z[0]) : json(nullptr);
+        x["to_value"] = std::isfinite(z[1]) ? json(z[1]) : json(nullptr);
       }
     } else {
       const std::string kind = r.value("kind", "");
@@ -452,7 +519,7 @@ bool Document::replaceInPaint(const std::string& name, const std::string& with) 
   bool changed = false;
   json next = paint_;
   for (auto& r : next)
-    for (const char* key : {"from", "to"}) {
+    for (const char* key : {"from", "to", "distance"}) {
       if (!r.contains(key) || !r[key].is_string()) continue;
       const std::string s = r[key];
       std::string t;

@@ -9,6 +9,7 @@ import '../model/op_handles.dart';
 import '../canvas/sketch_topology.dart';
 import '../model/model_view.dart' show PickLine;
 import '../model/pick.dart';
+import 'geo_pick.dart';
 import 'op_specs.dart';
 
 /// Режимы редактора (план UI, «Конечный автомат режимов»).
@@ -1122,14 +1123,15 @@ class EditorController extends ChangeNotifier {
   /// Инструмент выделения активен: выбран явно или идёт операция (там
   /// выделение включено всегда). Тогда показываются фильтры выделения.
   bool get selectionToolActive =>
-      selectPanel ||
-      inOperation ||
-      (mode == EditorMode.sketch &&
-          tool == SketchTool.select &&
-          !projecting &&
-          !measuring &&
-          editTool == null) ||
-      (mode == EditorMode.model && !measuring);
+      geoPick == null &&
+      (selectPanel ||
+          inOperation ||
+          (mode == EditorMode.sketch &&
+              tool == SketchTool.select &&
+              !projecting &&
+              !measuring &&
+              editTool == null) ||
+          (mode == EditorMode.model && !measuring));
 
   void openSelectPanel() {
     if (mode == EditorMode.sketch) setTool(SketchTool.select);
@@ -1215,7 +1217,9 @@ class EditorController extends ChangeNotifier {
 
   /// Esc: отмена фигуры → снять выбор → выйти из инструмента.
   bool escape() {
-    if (replacingFrom != null) {
+    if (geoPick != null) {
+      cancelGeoPick();
+    } else if (replacingFrom != null) {
       replacingFrom = null;
     } else if (editingDimension != null) {
       editingDimension = null;
@@ -2680,6 +2684,8 @@ class EditorController extends ChangeNotifier {
   void stopPainting() {
     if (!painting) return;
     painting = false;
+    geoPick = null;
+    paintEnds = const [];
     paintFeature = null;
     modelFilter = _filterBeforePaint;
     notifyListeners();
@@ -2749,27 +2755,12 @@ class EditorController extends ChangeNotifier {
     return true;
   }
 
-  bool paintHeight(String from, String to, int? rgb) {
-    String? v(String s) => s.trim().isEmpty ? null : s.trim();
+  /// Покрасить по высоте; [instead] — правило, которое меняют на месте.
+  bool paintHeight(PaintRule r, {PaintRule? instead}) {
+    final i = instead == null ? -1 : paintRules.indexWhere(instead.sameTarget);
     return setPaint(
-      paintOver(paintRules, [PaintRule.height(v(from), v(to), rgb)]),
+      i < 0 ? paintOver(paintRules, [r]) : ([...paintRules]..[i] = r),
     );
-  }
-
-  /// Верхняя точка выбранной грани по Z, мм.
-  double? get pickedFaceTop {
-    final p = modelPicks.where((p) => p.kind == PickKind.face).lastOrNull;
-    final b = scene?.bodies.where((b) => b.bodyId == p?.bodyId).firstOrNull;
-    if (p == null || b == null) return null;
-    double? z;
-    for (var t = 0; t < b.nTriangles; t++) {
-      if (b.triFace[t] != p.index) continue;
-      for (var k = 0; k < 3; k++) {
-        final v = b.positions[b.indices[t * 3 + k] * 3 + 2];
-        if (z == null || v > z) z = v;
-      }
-    }
-    return z;
   }
 
   (Object?, double, PrintPlan)? _planCache;
@@ -3463,7 +3454,9 @@ class EditorController extends ChangeNotifier {
   /// всегда. Использованные (скрытые) чертежи не выбираются.
   List<Sketch3d> get pickableSketches {
     final op = operation;
-    if (mode != EditorMode.model || measuring) return const [];
+    if (mode != EditorMode.model || measuring || geoPick != null) {
+      return const [];
+    }
     // пока поле операции ждёт оси, области или точки, из чертежей берётся
     // только то же самое (остальное временно не выбирается)
     bool regions, curves, points;
@@ -3540,6 +3533,7 @@ class EditorController extends ChangeNotifier {
   /// Касание по чертежу в 3D. В выдавливании и вращении по этому чертежу —
   /// включить или выключить область; без операции — выделить.
   void pickSketch(SketchPick p) {
+    if (geoPick != null) return;
     if (_tryReplaceRef(p.profile ?? p.ref)) return;
     final op = operation;
     if (op?.spec != null) {
@@ -4419,11 +4413,13 @@ class EditorController extends ChangeNotifier {
   }
 
   void _endOp() {
+    geoPick = null;
     operation = null;
     _setEditScene(null);
   }
 
   void _startOp(FeatureOp op) {
+    geoPick = null;
     if (op.editingFeature == 0 || !(op.usesEdges || op.usesBodies))
       _setEditScene(null);
     modelPicks = [];
@@ -5475,6 +5471,7 @@ class EditorController extends ChangeNotifier {
 
   /// Что выбирать касанием в 3D-виде сейчас.
   bool get pickEdges {
+    if (geoPick != null) return geoKind == GeoKind.edge;
     if (replacingRef != null) return true;
     final op = operation;
     if (op == null) return modelFilter & ModelFilter.edges != 0;
@@ -5499,7 +5496,11 @@ class EditorController extends ChangeNotifier {
             (op.extent == 'to' || op.pickingDir));
   }
 
-  bool get pickFaces =>
+  bool get pickFaces => geoPick != null
+      ? geoKind == GeoKind.face || geoKind == GeoKind.object
+      : _pickFaces;
+
+  bool get _pickFaces =>
       replacingRef != null ||
       (operation?.spec != null &&
           operation!.activePick?.oneSketch != true &&
@@ -5530,6 +5531,21 @@ class EditorController extends ChangeNotifier {
   /// Подсветка: рёбра операции или свободный выбор.
   List<ModelPick> get highlighted {
     final op = operation;
+    final marks = geoPick != null
+        ? [...geoPick!.refs, if (op == null) ...paintEnds]
+        : op == null && painting && paintKind == PaintKind.height
+        ? paintEnds
+        : null;
+    if (marks != null) {
+      return [
+        for (final r in marks)
+          ...[
+            if (r.startsWith('face:')) _facePickFromRef(r),
+            if (r.startsWith('edge:')) _pickFromRef(r),
+            if (r.startsWith('body:')) _bodyFromRef(r),
+          ].where((p) => p.bodyIndex >= 0),
+      ];
+    }
     if (op == null) return modelPicks.isEmpty ? featureResultPicks : modelPicks;
     if (op.spec != null) {
       return [
@@ -5611,6 +5627,9 @@ class EditorController extends ChangeNotifier {
   /// Кандидаты в ось вращения для выбора касанием в 3D: оси начала
   /// координат в плоскости чертежа и отрезки самого чертежа.
   List<PickLine> get axisCandidates {
+    if (geoPick != null) {
+      return geoKind == GeoKind.point ? _geoPoints() : const [];
+    }
     final op = operation;
     if (op == null) return const [];
     final names = {for (final f in timeline.features) f.id: f.name};
@@ -5939,6 +5958,7 @@ class EditorController extends ChangeNotifier {
   }
 
   void pickAxis(PickLine l) {
+    if (geoPick != null) return _takeGeo(l.ref);
     if (_tryReplaceRef(l.ref)) return;
     final op = operation;
     if (op?.spec != null) {
@@ -5978,7 +5998,142 @@ class EditorController extends ChangeNotifier {
     }
   });
 
+  // --- выбор на модели для поля ввода ------------------------------------
+
+  /// Поле ввода ждёт касаний модели; остальной выбор пока не работает.
+  GeoPick? geoPick;
+
+  /// Что берёт касание; запоминается между выборами.
+  GeoKind geoKind = GeoKind.face;
+
+  /// Начало и конец диапазона покраски: подсвечены, пока открыто окно.
+  List<String> paintEnds = const [];
+
+  bool get canGeoPick => mode == EditorMode.model && core.has3d;
+
+  void startGeoPick(GeoPick p) {
+    if (!canGeoPick) return;
+    geoPick = p;
+    message = null;
+    notifyListeners();
+  }
+
+  void cancelGeoPick() {
+    if (geoPick == null) return;
+    geoPick = null;
+    notifyListeners();
+  }
+
+  void setGeoKind(GeoKind k) {
+    geoKind = k;
+    notifyListeners();
+  }
+
+  void _takeGeo(String ref) {
+    final g = geoPick!;
+    if (g.refs.contains(ref)) return;
+    g.refs.add(ref);
+    message = null;
+    if (g.refs.length >= g.need) {
+      geoPick = null;
+      g.onDone(g.refs);
+    }
+    notifyListeners();
+  }
+
+  /// Расстояние между двумя касаниями модели, мм, для поля [title].
+  void measureFor(String title, ValueChanged<String> onValue) => startGeoPick(
+    GeoPick(
+      title: title,
+      need: 2,
+      onDone: (r) {
+        try {
+          final v = doc.distance(r[0], r[1]);
+          onValue('${(v * 1000).round() / 1000}'.replaceFirst(RegExp(r'\.0$'), ''));
+        } on CoreException catch (e) {
+          message = e.message;
+        }
+      },
+    ),
+  );
+
+  /// Высоты, между которыми лежит выбранное; null — точка, плоскость или
+  /// уже нет на модели.
+  (double, double)? refHeights(String ref) {
+    final s = scene;
+    if (s == null) return null;
+    double? lo, hi;
+    void add(double z) {
+      if (lo == null || z < lo!) lo = z;
+      if (hi == null || z > hi!) hi = z;
+    }
+
+    final p = ref.startsWith('body:')
+        ? _bodyFromRef(ref)
+        : ref.startsWith('face:')
+        ? _facePickFromRef(ref)
+        : ref.startsWith('edge:')
+        ? _pickFromRef(ref)
+        : null;
+    if (p == null || p.bodyIndex < 0 || p.bodyIndex >= s.bodies.length) {
+      return null;
+    }
+    final b = s.bodies[p.bodyIndex];
+    if (p.kind == PickKind.edge) {
+      for (final q in _pickPoints(s, p)) {
+        add(q[2]);
+      }
+    } else {
+      for (var t = 0; t < b.nTriangles; t++) {
+        if (p.kind == PickKind.face && b.triFace[t] != p.index) continue;
+        for (var k = 0; k < 3; k++) {
+          add(b.positions[b.indices[t * 3 + k] * 3 + 2]);
+        }
+      }
+    }
+    return lo == null ? null : (lo!, hi!);
+  }
+
+  /// Подпись ссылки: «Грань, «Корпус»»; [of] — «грани «Корпус»».
+  String geoLabel(String ref, {bool of = false}) {
+    final (a, b) = switch (ref.split(':').first) {
+      'face' => ('Грань', 'грани'),
+      'edge' => ('Ребро', 'ребра'),
+      'vertex' => ('Вершина', 'вершины'),
+      'body' => ('Объект', 'объекта'),
+      'feature' => ('', ''),
+      _ => ('Начало координат', 'начала координат'),
+    };
+    final id = int.tryParse(
+      RegExp(r'^\w+:(\d+)').firstMatch(ref)?.group(1) ?? '',
+    );
+    // у копий массива номер тела составной (см. ядро)
+    final owner =
+        (ref.startsWith('face:') ? faceFeature(ref) : null) ??
+        (id != null && id >= 1 << 40 ? (id - (1 << 40)) ~/ 1024 : id);
+    final f = timeline.features.where((x) => x.id == owner).firstOrNull;
+    return '${of ? b : a}${f == null ? '' : ' «${f.name}»'}'.trim();
+  }
+
+  /// Точки для выбора: вершины тел, опорные точки, начало координат.
+  List<PickLine> _geoPoints() => [
+    // измерение понимает только точки тел
+    if (geoPick!.need == 1) ...[
+      const PickLine('origin', 'Начало координат', [0, 0, 0], [0, 0, 0]),
+      for (final d in scene?.datums ?? const <Datum>[])
+        if (d.type == 3 && !d.ref.startsWith('origin'))
+          PickLine(d.ref, 'Точка', d.origin, d.origin),
+    ],
+    ..._vertexCandidates(),
+  ];
+
   void pickInModel(ModelPick? p) {
+    final g = geoPick;
+    if (g != null) {
+      final b = p == null || geoKind != GeoKind.object ? p : _bodyPick(p);
+      if (b != null) _takeGeo(b.ref);
+      return;
+    }
     if (p != null && _tryReplaceRef(p.ref)) return;
     final op = operation;
     // фильтры выделения действуют и в операции: выключенные рёбра или

@@ -996,6 +996,10 @@ class MockDocument implements CoreDocument {
   List<PaintRule> paint() => const [];
 
   @override
+  double distance(String refA, String refB) =>
+      throw const CoreException(CoreStatus.no3d, 'Измерение — только с 3D-ядром');
+
+  @override
   void setPaint(List<PaintRule> rules) =>
       throw const CoreException(CoreStatus.no3d, 'Покраска — только с 3D-ядром');
 

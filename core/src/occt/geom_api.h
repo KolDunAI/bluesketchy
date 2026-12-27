@@ -191,6 +191,9 @@ class Kernel {
   virtual bool edgeCircle(const ShapeP& s, int edge, double c[3], double n[3], double* r) = 0;
   // Start, middle and end points of an edge (in its orientation); closed = start == end.
   virtual bool edgeSample(const ShapeP& s, int edge, double a[3], double m[3], double b[3], bool* closed) = 0;
+  // Distance between two parts: kind 'b' body, 'f' face, 'e' edge, 'v' vertex. A flat
+  // face or straight edge parallel to the other part counts as endless.
+  virtual bool distance(const ShapeP& a, char ka, int ia, const ShapeP& b, char kb, int ib, double* out) = 0;
   virtual bool faceAxis(const ShapeP& s, int face, double o[3], double d[3]) = 0;
   // Hidden-line projection (+ optional section) of several bodies.
   virtual bool project(const std::vector<ShapeP>& shapes, const ViewParams& vp, ViewResult* out,

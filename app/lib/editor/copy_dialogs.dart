@@ -1,6 +1,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import 'value_field.dart';
 import '../widgets/glass_dialog.dart';
 import '../core/core_api.dart';
 import '../state/editor_controller.dart';
@@ -44,11 +45,13 @@ Future<void> _transform(BuildContext context, EditorController c, {required bool
           title: Text(scale ? 'Масштаб чертежа' : 'Переместить или копировать'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             for (var i = 0; i < ctrls.length; i++)
-              TextField(
+              ValueField(
                 controller: ctrls[i],
                 autofocus: i == 0,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                decoration: InputDecoration(labelText: labels[i], errorText: vals[i] == null ? 'Число' : null),
+                label: labels[i],
+                angle: labels[i].contains('°'),
+                decoration: InputDecoration(errorText: vals[i] == null ? 'Число' : null),
                 onChanged: (_) => set(() {}),
               ),
             CheckboxListTile(
@@ -125,11 +128,13 @@ Future<List<double>?> _form(BuildContext context, String title, List<(String, St
           mainAxisSize: MainAxisSize.min,
           children: [
             for (var i = 0; i < fields.length; i++)
-              TextField(
+              ValueField(
                 controller: ctrls[i],
                 autofocus: i == 0,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                decoration: InputDecoration(labelText: fields[i].$1, errorText: err(i)),
+                label: fields[i].$1,
+                integer: fields[i].$3,
+                decoration: InputDecoration(errorText: err(i)),
                 onChanged: (_) => set(() {}),
               ),
           ],

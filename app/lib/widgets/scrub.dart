@@ -8,7 +8,7 @@ final _lead = RegExp(r'^\s*(-?[0-9]+(?:[.,][0-9]+)?)\s*(.*)$');
 /// «скраб» в Photoshop: вправо — больше, влево — меньше. Шаг зависит от
 /// величины (0.1 мм у малых, крупнее у больших), с Shift — в 10 раз
 /// мельче. Выражения с параметрами не трогаем — null.
-String? scrubExpr(String expr, double dx, {bool angle = false, bool fine = false}) {
+String? scrubExpr(String expr, double dx, {bool angle = false, bool fine = false, bool integer = false}) {
   final m = _lead.firstMatch(expr);
   if (m == null) return null;
   final rest = m.group(2)!;
@@ -16,7 +16,11 @@ String? scrubExpr(String expr, double dx, {bool angle = false, bool fine = false
   if (rest.isNotEmpty && !RegExp(r'^(mm|cm|m|in|deg|rad|°)?$').hasMatch(rest.trim())) return null;
   final v = double.parse(m.group(1)!.replaceAll(',', '.'));
   var step = angle ? 0.5 : (v.abs() >= 100 ? 1.0 : v.abs() >= 10 ? 0.5 : 0.1);
-  if (fine) step /= 10;
+  if (integer) {
+    step = 1;
+  } else if (fine) {
+    step /= 10;
+  }
   final nv = ((v + dx / 4 * step) / step).round() * step;
   final digits = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
   var s = nv.toStringAsFixed(digits);
@@ -57,6 +61,7 @@ class ScrubArea extends StatefulWidget {
     this.angle = false,
     this.snap,
     this.overField = false,
+    this.integer = false,
   });
 
   final String Function() value;
@@ -72,6 +77,9 @@ class ScrubArea extends StatefulWidget {
   /// касания проходят в поле. Слой лежит поверх, иначе протяжку заберёт
   /// выделение текста.
   final bool overField;
+
+  /// Только целые: количество, число сторон.
+  final bool integer;
 
   @override
   State<ScrubArea> createState() => _ScrubAreaState();
@@ -106,7 +114,7 @@ class _ScrubAreaState extends State<ScrubArea> {
             if (s == null) return;
             _dx += d.delta.dx;
             final fine = HardwareKeyboard.instance.isShiftPressed;
-            var n = scrubExpr(s, _dx, angle: widget.angle, fine: fine);
+            var n = scrubExpr(s, _dx, angle: widget.angle, fine: fine, integer: widget.integer);
             final snaps = widget.snap;
             if (n != null && snaps != null && !fine) n = snapExpr(n, snaps(), widget.angle ? 2.0 : 0.6);
             if (n != null && n != widget.value()) {
