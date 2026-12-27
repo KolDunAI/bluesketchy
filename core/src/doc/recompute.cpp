@@ -1043,9 +1043,13 @@ class Builder {
     int bridged = 0, dropped = 0, left = 0, hanging = 0, supports = 0, bars = 0, cut = 0;
     size_t extra = 0;
     std::vector<int64_t> made;
+    bool closed = false;  // the uncut margins cover a whole body
     for (int64_t b : ids) {
       if (b == glowing) return fail(out, "Это тело само светит: выберите другое тело для выреза");
       c.body = st.bodies[b];
+      double bb[6];
+      K->bbox(c.body, bb);
+      for (int k = 0; k < 3; ++k) closed |= bb[k] + c.keepLo[k] > bb[3 + k] - c.keepHi[k] - 0.01;
       geom::ShadowCutOut r;
       if (!K->shadowCut(c, &r, &err)) return fail(out, err);
       if (c.wasteOnly && r.nothing) continue;
@@ -1066,7 +1070,8 @@ class Builder {
     out.bodies.insert(out.bodies.end(), made.begin(), made.end());
     if (!cut) {
       out.status = "warning";
-      out.message = "Вырезать нечего: лучи не проходят через тело вокруг выбранной области";
+      out.message = closed ? "Вырезать нечего: отступы «не трогать» закрывают всё тело, уменьшите их"
+                           : "Вырезать нечего: лучи не проходят через тело вокруг выбранной области";
       return;
     }
     std::string msg;

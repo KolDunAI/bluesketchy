@@ -1,6 +1,7 @@
 // «Вырез тенью» в редакторе поверх настоящего ядра. Запуск:
 //   BLUESKETCH_LIB=/path/to/libbluesketch.so flutter test test/shadow_cut_test.dart
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bluesketch/core/core_api.dart';
 import 'package:bluesketch/core/ffi_core.dart';
@@ -152,6 +153,87 @@ void main() {
     expect(c.operation!.values['profiles'], hasLength(2));
     expect(c.operation!.ready, isTrue);
     c.cancelOperation();
+    c.dispose();
+  }, skip: lib == null);
+
+  testWidgets('картинка целиком — рисунок тени; область можно убрать', (t) async {
+    t.view.physicalSize = const Size(1280, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final core = FfiCore.open(lib!);
+    await core.init();
+    if (!core.has3d) return;
+    final doc = core.newDocument(name: 'Тест');
+    // пластина между светом и плоскостью XY
+    final pl = doc.addFeature(FeatureType.plane, {
+      'mode': 'offset',
+      'refs': ['origin/xy'],
+      'offset': '40 mm',
+    });
+    final plate = doc.addFeature(FeatureType.primitive, {
+      'shape': 'box',
+      'plane': 'feature:$pl',
+      'centered': true,
+      'width': '80 mm',
+      'length': '80 mm',
+      'height': '3 mm',
+    });
+    doc.addFeature(FeatureType.light, {'height': '80 mm', 'diameter': '0 mm'});
+    // кольцо и отдельный круг: у кольца дыра — не деталь
+    const n = 120;
+    final px = Uint8List(n * n * 4);
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        final a = Vec2(x - 40.0, y - 60.0), b = Vec2(x - 98.0, y - 60.0);
+        final ra = a.x * a.x + a.y * a.y, rb = b.x * b.x + b.y * b.y;
+        final dark = ra < 900 && ra > 225 || rb < 196;
+        final v = dark ? 0 : 255, i = (y * n + x) * 4;
+        px[i] = px[i + 1] = px[i + 2] = v;
+        px[i + 3] = 255;
+      }
+    }
+    final sk = doc.addFeature(FeatureType.sketch, {'plane': 'origin/xy'});
+    final s = doc.openSketch(sk);
+    final id = s.setPicture(core.openPixels(px, n, n), {'width': 100});
+    s.close(commit: true);
+    final c = EditorController(
+      core: core,
+      doc: doc,
+      path: '${Directory.systemTemp.path}/shadow_cut_picture.bsk',
+    )..mode = EditorMode.model;
+    await t.pumpWidget(host(c, AppSettings.memory()));
+    await settle(t, c);
+    c.startSpec(OpSpec.of(FeatureType.shadowCut)!);
+    await settle(t, c);
+    final all = find.byKey(const ValueKey('spec-profiles-all'));
+    await t.ensureVisible(all);
+    await t.tap(all);
+    await t.pumpAndSettle();
+    final whole = 'sketch:$sk/picture:$id';
+    expect(c.operation!.values['profiles'], [whole]);
+    expect(all, findsNothing);
+    // подсвечены детали, дыра кольца — нет
+    expect(c.highlightedSketchPicks, hasLength(2));
+    final parts = c.regionIds(sk, {whole});
+    c.pickSketch(SketchPick.profile(sk, parts.first));
+    expect(c.operation!.values['profiles'], [parts.last]);
+    c.pickAllRegions(c.operation!.activePick!);
+    // пластина 3 мм целиком внутри отступа снизу: понятное сообщение
+    expect(c.commitOperation(), isTrue);
+    await settle(t, c);
+    expect(c.timeline.features.last.message, contains('отступы'));
+    c.editFeature(c.timeline.features.last);
+    await settle(t, c);
+    expect(c.operation!.values['profiles'], [whole]);
+    c.setSpecValue('keep_bottom', '0 mm');
+    expect(c.commitOperation(), isTrue);
+    await settle(t, c);
+    final f = c.timeline.features.last;
+    expect(f.status, FeatureStatus.ok, reason: '${c.message} ${f.message}');
+    expect(f.message, contains('перемычек для кусков: 1'));
+    // свет вырезал и вокруг деталей, и дыру кольца
+    final body = c.scene!.bodies.firstWhere((b) => b.bodyId == plate);
+    expect(body.nFaces, greaterThan(8));
     c.dispose();
   }, skip: lib == null);
 }

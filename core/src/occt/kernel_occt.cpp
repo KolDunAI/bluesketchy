@@ -20,6 +20,7 @@
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BOPAlgo_CellsBuilder.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
@@ -109,10 +110,12 @@
 
 #include <cmath>
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <map>
 #include <mutex>
 #include <set>
+#include <thread>
 #include <tuple>
 #include <cstdio>
 #include <fstream>
