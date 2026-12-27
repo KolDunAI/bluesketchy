@@ -875,6 +875,8 @@ class _EditorScreenState extends State<EditorScreen>
       bottomEdge,
     );
 
+    final pickLights =
+        !c.inOperation && !c.painting && !c.measuring && c.geoPick == null;
     final canvas = sketch && !_entering
         ? SketchCanvas(
             key: _canvasKey,
@@ -928,14 +930,12 @@ class _EditorScreenState extends State<EditorScreen>
             handles: c.opHandles,
             onHandle: c.dragHandle,
             selectedLight: c.selectedLight,
-            onPickLight: c.operation?.activePick?.lights == true
+            onPickLight: pickLights
+                ? c.selectFeature
+                : c.geoPick == null && c.operation?.activePick?.lights == true
                 ? c.pickLight
-                : c.inOperation || c.painting || c.measuring
-                ? null
-                : c.selectFeature,
-            onOpenLight: c.inOperation || c.painting || c.measuring
-                ? null
-                : c.openLight,
+                : null,
+            onOpenLight: pickLights ? c.openLight : null,
           );
 
     Widget overlay(Widget child) =>

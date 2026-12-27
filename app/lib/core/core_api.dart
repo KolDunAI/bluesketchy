@@ -243,7 +243,7 @@ enum FeatureType {
   hole,
   coil,
   pipe,
-  // 0.31
+  // 0.32
   light,
   // 0.34
   shadowCut('shadow_cut');
@@ -1176,7 +1176,7 @@ class LightPlane {
 
 List<double> _doubles(Object? l) => [for (final x in l as List) (x as num).toDouble()];
 
-/// Источник света сцены (bs_scene_lights_json, 0.31). Это не тело: его нет
+/// Источник света сцены (bs_scene_lights_json, 0.32). Это не тело: его нет
 /// среди [Scene.bodies], в экспорте и в булевых операциях.
 class SceneLight {
   const SceneLight({
@@ -1324,7 +1324,7 @@ abstract class Scene {
   List<Datum> get datums;
   List<SketchWire> get sketches;
 
-  /// Источники света (0.31), выключенные тоже.
+  /// Источники света (0.32), выключенные тоже.
   List<SceneLight> get lights;
 
   /// Освещённый вид этой сцены; null — ядро его не умеет.

@@ -1,4 +1,4 @@
-// The 3D view lit by the document's light sources (0.31): rays on the CPU, so
+// The 3D view lit by the document's light sources (0.32): rays on the CPU, so
 // the picture is the same on every device and does not depend on the GPU.
 #pragma once
 

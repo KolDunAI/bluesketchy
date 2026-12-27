@@ -84,7 +84,7 @@ struct FeatureOut {
   bool frameOk = false;
   json refs;   // [{"path", "ref", "state": ok|healed|broken|unknown, "now"?}]
   json hints;  // ref -> hint (refs that resolved before this feature ran)
-  std::shared_ptr<const light::Light> light;  // type "light" (0.31); not in the .bsk cache
+  std::shared_ptr<const light::Light> light;  // type "light" (0.32); not in the .bsk cache
   std::map<int64_t, sk::Sketch::ExtUpdate> ext;  // sketch: where each projection's edge is now
 };
 

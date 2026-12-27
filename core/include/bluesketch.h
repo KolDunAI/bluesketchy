@@ -906,7 +906,7 @@ BS_API int32_t bs_gpu_render2(const bs_gpu_view* view, const bs_gpu_draw* draws,
                               int32_t id_w, int32_t id_h, int32_t* id_out);
 
 /* ------------------------------------------------------------------ */
-/* Light and shadow (API 0.31)                                         */
+/* Light and shadow (API 0.32)                                         */
 /* ------------------------------------------------------------------ */
 /* A light source is a timeline feature of type "light" (params: docs/ffi-api.md,
  * section 12.2). It is not geometry: no body, not exported, no booleans. */

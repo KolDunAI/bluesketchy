@@ -1446,7 +1446,7 @@ class Builder {
     out.frameOk = true;
   }
 
-  // Light source (0.31): not geometry, st is left alone.
+  // Light source (0.32): not geometry, st is left alone.
   void lightSource(const FIn& in, FeatureOut& out) {
     const json& p = in.p;
     std::string err;

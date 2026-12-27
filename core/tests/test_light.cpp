@@ -1,4 +1,4 @@
-// Light sources and shadows (API 0.31), through the C ABI.
+// Light sources and shadows (API 0.32), through the C ABI.
 #include <algorithm>
 #include <atomic>
 #include <chrono>

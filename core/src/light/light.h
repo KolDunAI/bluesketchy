@@ -1,4 +1,4 @@
-// Light sources (0.31): a resolved "light" feature. Lights are not geometry:
+// Light sources (0.32): a resolved "light" feature. Lights are not geometry:
 // they never appear among the bodies, in exports or in booleans. How shadows
 // are computed from them: light/shadow.h, light/tracer.h.
 #pragma once
