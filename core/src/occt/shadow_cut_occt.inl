@@ -367,10 +367,11 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
       zone |= in.keepLo[k] > 0 || in.keepHi[k] > 0;
       if (hi[k] - lo[k] < 1e-3) return *err = "Нетронутые зоны закрывают всё тело: уменьшите отступы", false;
     }
-    // How far down the rays the body goes, and where its points fall on the
+    // How maxReach down the rays the body goes, and where its points fall on the
     // plane. Rays almost parallel to the plane (60 heights away) are left out.
     double s1 = 0, rect[4] = {1e300, 1e300, -1e300, -1e300}, lu = 0, lv = 0;
-    const double far = 60 * std::abs(H);
+    // Not "far"/"near": windows.h defines them as macros.
+    const double maxReach = 60 * std::abs(H);
     for (int k = 0; k < 3; ++k) lu += (in.light[k] - fr.o[k]) * fr.x[k], lv += (in.light[k] - fr.o[k]) * fr.y[k];
     auto grow = [&](double u, double v) {
       rect[0] = std::min(rect[0], u), rect[1] = std::min(rect[1], v);
@@ -385,7 +386,7 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
       double t = -dn / H;  // 0 at the light, 1 on the plane
       s1 = std::max(s1, t);
       t = std::clamp(t, 1e-4, 1.0);
-      grow(lu + std::clamp(du / t, -far, far), lv + std::clamp(dv / t, -far, far));
+      grow(lu + std::clamp(du / t, -maxReach, maxReach), lv + std::clamp(dv / t, -maxReach, maxReach));
     }
     if (s1 <= 1e-4) return *err = "Тело не стоит между источником света и плоскостью тени", false;
     s1 = std::min(1.0, s1 * 1.01 + 1e-3);
@@ -667,14 +668,14 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
               TopoDS_Shape big = boxOf(c, 2 * g + 0.2);
               Bnd_Box bbx;
               BRepBndLib::Add(big, bbx);
-              std::vector<TopoDS_Shape> near;
+              std::vector<TopoDS_Shape> nearby;
               for (auto& s : from) {
                 Bnd_Box b;
                 BRepBndLib::Add(s, b);
-                if (!b.IsOut(bbx)) near.push_back(s);
+                if (!b.IsOut(bbx)) nearby.push_back(s);
               }
-              if (near.empty()) return;
-              auto local = scSolids(scBool<BRepAlgoAPI_Common>(big, near)->Shape());
+              if (nearby.empty()) return;
+              auto local = scSolids(scBool<BRepAlgoAPI_Common>(big, nearby)->Shape());
               int n = 0, k = 0;
               for (auto& s : local) n += faces(s);
               for (int q = 1; q < 3; ++q)
