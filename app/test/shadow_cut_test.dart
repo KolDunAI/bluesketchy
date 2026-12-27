@@ -101,6 +101,14 @@ void main() {
     expect(op.values['bodies'], ['body:$wall']);
     expect(op.values['light'], startsWith('feature:'));
     expect(op.activePick!.key, 'profiles');
+    expect('feature:${c.selectedLight}', op.values['light']);
+    // источник можно выбрать и касанием в 3D
+    final lamp = c.scene!.lights.single.id;
+    c.setSpecValue('light', null);
+    expect(op.activePick!.key, 'light');
+    c.pickLight(lamp);
+    expect(op.values['light'], 'feature:$lamp');
+    expect(op.activePick!.key, 'profiles');
     expect(c.pickFaces, isFalse);
     // начало координат предлагается один раз
     expect(c.pointChoices.map((x) => x.$1), ['origin']);

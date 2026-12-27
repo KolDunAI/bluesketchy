@@ -1497,9 +1497,10 @@ class Builder {
       std::string pl = ref("plane"), pt = ref("point");
       if (!resolvePlane(pl.empty() ? "origin/xy" : pl, &f, &err)) return fail(out, err);
       if (!pt.empty() && !point(pt, f.o, &err)) return fail(out, err);
+      l->place = f;
       double u = num(p, "x", 0), v = num(p, "y", 0), h = num(p, "height", 0);
       for (int k = 0; k < 3; ++k) f.o[k] += u * f.x[k] + v * f.y[k] + h * f.n[k];
-      if (p.value("flip", false))  // shines back at the plane
+      if (l->kind != "candle" && p.value("flip", false))  // shines back at the plane
         for (int k = 0; k < 3; ++k) f.n[k] = -f.n[k], f.y[k] = -f.y[k];
       // Turn about the plane normal, then tilt away from it.
       auto spin = [](double* a, double* b, double t) {

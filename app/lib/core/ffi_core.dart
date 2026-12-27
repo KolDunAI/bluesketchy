@@ -416,6 +416,16 @@ class _Bs {
         sceneBodyRef = l.lookupFunction<_Str Function(_Scene, Int32), _Str Function(_Scene, int)>('bs_scene_body_ref'),
         sceneFaceRef = l.lookupFunction<_Str Function(_Scene, Int32, Int32), _Str Function(_Scene, int, int)>('bs_scene_face_ref'),
         sceneEdgeRef = l.lookupFunction<_Str Function(_Scene, Int32, Int32), _Str Function(_Scene, int, int)>('bs_scene_edge_ref'),
+        lightTracerNew = l.lookupFunction<Pointer<Void> Function(_Scene), Pointer<Void> Function(_Scene)>('bs_light_tracer_new'),
+        lightTracerFree = l.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('bs_light_tracer_free'),
+        lightTracerOptions = l.lookupFunction<Int32 Function(Pointer<Void>, _Str), int Function(Pointer<Void>, _Str)>(
+            'bs_light_tracer_options'),
+        lightTracerStart = l.lookupFunction<
+            Int32 Function(Pointer<Void>, Pointer<_BsView>, Int32, Int32, Int32, Pointer<Uint8>,
+                Pointer<NativeFunction<_LightDone>>, Pointer<Void>, Int64),
+            int Function(Pointer<Void>, Pointer<_BsView>, int, int, int, Pointer<Uint8>,
+                Pointer<NativeFunction<_LightDone>>, Pointer<Void>, int)>('bs_light_tracer_start'),
+        sceneLightsJson = l.lookupFunction<Int32 Function(_Scene, _OutStr), int Function(_Scene, _OutStr)>('bs_scene_lights_json'),
         sceneFaceInfoJson = l.lookupFunction<Int32 Function(_Scene, Int32, Int32, _OutStr),
             int Function(_Scene, int, int, _OutStr)>('bs_scene_face_info_json'),
         sceneDatumCount = l.lookupFunction<Int32 Function(_Scene), int Function(_Scene)>('bs_scene_datum_count'),
@@ -565,6 +575,12 @@ class _Bs {
   final _Str Function(_Scene, int) sceneBodyRef;
   final _Str Function(_Scene, int, int) sceneFaceRef;
   final _Str Function(_Scene, int, int) sceneEdgeRef;
+  final Pointer<Void> Function(_Scene) lightTracerNew;
+  final void Function(Pointer<Void>) lightTracerFree;
+  final int Function(Pointer<Void>, _Str) lightTracerOptions;
+  final int Function(Pointer<Void>, Pointer<_BsView>, int, int, int, Pointer<Uint8>,
+      Pointer<NativeFunction<_LightDone>>, Pointer<Void>, int) lightTracerStart;
+  final int Function(_Scene, _OutStr) sceneLightsJson;
   final int Function(_Scene, int, int, _OutStr) sceneFaceInfoJson;
   final int Function(_Scene) sceneDatumCount;
   final int Function(_Scene, int, Pointer<_BsDatum>) sceneDatum;
@@ -1191,6 +1207,21 @@ class FfiDocument implements CoreDocument {
   bool _closeRequested = false;
 
   @override
+  Future<ShadowMap> computeShadow(Map<String, Object?> request) async {
+    // сцена неизменяема: расчёту не мешают ни правки, ни закрытие документа
+    final scene = _b.sceneAcquire(_h);
+    if (scene == nullptr) throw const CoreException(CoreStatus.notFound, 'Сцена ещё не рассчитана');
+    final addr = scene.address, path = _core._libPath, json = jsonEncode(request);
+    try {
+      final (status, error, map) = await Isolate.run(() => _shadowInIsolate(path, addr, json));
+      if (map == null) throw _core._errorFromJson(status, error);
+      return map;
+    } finally {
+      _b.sceneRelease(scene);
+    }
+  }
+
+  @override
   Future<ViewProjection> projectView(ViewRequest request) async {
     final addr = _h.address;
     final path = _core._libPath;
@@ -1750,6 +1781,10 @@ class FfiScene implements Scene {
           segKind: r.segKind == nullptr ? Uint8List(0) : r.segKind.asTypedList(r.nSegments),
         ));
       }
+      lights.addAll([
+        for (final l in (_core._outJson((o) => _b.sceneLightsJson(_p, o)) as List? ?? const []))
+          SceneLight.fromJson((l as Map).cast()),
+      ]);
     } finally {
       calloc
         ..free(m)
@@ -1777,6 +1812,11 @@ class FfiScene implements Scene {
   final List<Datum> datums = [];
   @override
   final List<SketchWire> sketches = [];
+  @override
+  final List<SceneLight> lights = [];
+
+  @override
+  LightTracer? lightTracer() => _p == nullptr ? null : _FfiLightTracer(_core, _p);
 
   String _ref(_Str p) => p == nullptr ? '' : p.toDartString();
 
@@ -1797,6 +1837,160 @@ class FfiScene implements Scene {
     sketches.clear();
     _b.sceneRelease(_p);
     _p = nullptr;
+  }
+}
+
+/// Начало bs_gpu_view: освещённому виду нужны матрица и размер окна.
+final class _BsView extends Struct {
+  @Array(12)
+  external Array<Float> m;
+  @Float()
+  external double depthMin;
+  @Float()
+  external double depthMax;
+  @Float()
+  external double width;
+  @Float()
+  external double height;
+  @Array(3)
+  external Array<Float> viewDir;
+  @Float()
+  external double idCell;
+  @Uint32()
+  external int fill;
+  @Uint32()
+  external int sel;
+  @Int32()
+  external int flat;
+}
+
+typedef _LightDone = Void Function(Pointer<Void>, Int64, Int32);
+
+class _FfiLightTracer implements LightTracer {
+  _FfiLightTracer(FfiCore core, _Scene scene) : _core = core {
+    _call = NativeCallable<_LightDone>.listener(_done)..keepIsolateAlive = false;
+    _t = core._b.lightTracerNew(scene);
+  }
+  final FfiCore _core;
+  _Bs get _b => _core._b;
+  late final NativeCallable<_LightDone> _call;
+  late Pointer<Void> _t;
+  int _token = 0;
+
+  /// Незаконченные расчёты: ядро пишет в буфер, пока не ответит.
+  final _jobs = <int, (Pointer<Uint8>, int, Completer<Uint8List?>)>{};
+
+  void _done(Pointer<Void> _, int token, int status) {
+    final j = _jobs.remove(token);
+    if (j == null) return;
+    final (buf, n, done) = j;
+    done.complete(status == 0 ? Uint8List.fromList(buf.asTypedList(n)) : null);
+    malloc.free(buf);
+    if (_t == nullptr && _jobs.isEmpty) _call.close();
+  }
+
+  @override
+  Future<Uint8List?> render({
+    required List<double> m,
+    required double width,
+    required double height,
+    required int w,
+    required int h,
+    bool fast = false,
+    List<String> selected = const [],
+  }) {
+    if (_t == nullptr) return Future.value();
+    final n = w * h * 4;
+    return _with((s) {
+      _core._check(_b.lightTracerOptions(_t, s.str(jsonEncode({'selected': selected}))));
+      final v = s.alloc<_BsView>(sizeOf<_BsView>());
+      for (var i = 0; i < 12; i++) {
+        v.ref.m[i] = m[i];
+      }
+      v.ref
+        ..width = width
+        ..height = height;
+      final buf = malloc<Uint8>(n);
+      final token = ++_token;
+      final done = Completer<Uint8List?>();
+      _jobs[token] = (buf, n, done);
+      final st = _b.lightTracerStart(_t, v, w, h, fast ? 0 : 1, buf, _call.nativeFunction, nullptr, token);
+      if (st < 0) {
+        _jobs.remove(token);
+        malloc.free(buf);
+        _core._check(st);
+      }
+      return done.future;
+    });
+  }
+
+  @override
+  void dispose() {
+    if (_t == nullptr) return;
+    final t = _t;
+    _t = nullptr;
+    _b.lightTracerFree(t); // ответы на отменённые расчёты уже в очереди
+    if (_jobs.isEmpty) _call.close();
+  }
+}
+
+final class _BsShadowInfo extends Struct {
+  @Array(12)
+  external Array<Double> plane;
+  @Array(4)
+  external Array<Double> rect;
+  @Int32()
+  external int w;
+  @Int32()
+  external int h;
+  external Pointer<Float> lux;
+  external Pointer<Float> openLux;
+  external Pointer<Utf8> outlineJson;
+}
+
+/// Расчёт тени в фоне: (статус, ошибка, карта).
+(int, String, ShadowMap?) _shadowInIsolate(String libPath, int sceneAddr, String json) {
+  final l = DynamicLibrary.open(libPath);
+  final compute = l.lookupFunction<Int32 Function(_Scene, _Str, Pointer<Pointer<Void>>),
+      int Function(_Scene, _Str, Pointer<Pointer<Void>>)>('bs_shadow_compute');
+  final get = l.lookupFunction<Int32 Function(Pointer<Void>, Pointer<_BsShadowInfo>),
+      int Function(Pointer<Void>, Pointer<_BsShadowInfo>)>('bs_shadow_get');
+  final free = l.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('bs_shadow_free');
+  final lastError = l.lookupFunction<_Str Function(), _Str Function()>('bs_last_error_json');
+  final req = json.toNativeUtf8(allocator: calloc);
+  final out = calloc<Pointer<Void>>();
+  final info = calloc<_BsShadowInfo>();
+  try {
+    var st = compute(Pointer<Void>.fromAddress(sceneAddr), req, out);
+    if (st >= 0) st = get(out.value, info);
+    if (st < 0) {
+      final e = lastError();
+      return (st, e == nullptr ? '' : e.toDartString(), null);
+    }
+    final r = info.ref, n = r.w * r.h;
+    List<double> v(int k) => [for (var i = 0; i < 3; i++) r.plane[k + i]];
+    Float32List f(Pointer<Float> p) => p == nullptr ? Float32List(0) : Float32List.fromList(p.asTypedList(n));
+    return (
+      st,
+      '',
+      ShadowMap(
+        plane: LightPlane(v(0), v(3), v(6)),
+        rect: [for (var i = 0; i < 4; i++) r.rect[i]],
+        w: r.w,
+        h: r.h,
+        lux: f(r.lux),
+        openLux: f(r.openLux),
+        outlines: r.outlineJson == nullptr
+            ? const []
+            : [for (final o in jsonDecode(r.outlineJson.toDartString()) as List) (o as Map).cast()],
+      ),
+    );
+  } finally {
+    if (out.value != nullptr) free(out.value);
+    calloc
+      ..free(req)
+      ..free(out)
+      ..free(info);
   }
 }
 

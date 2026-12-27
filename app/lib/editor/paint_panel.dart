@@ -168,13 +168,13 @@ class _PaintPanelState extends State<PaintPanel> {
               runSpacing: 6,
               children: [
                 for (final (rgb, name) in kPaintColors)
-                  _Swatch(
+                  ColorSwatchButton(
                     rgb: rgb,
                     name: name,
                     active: rgb == _rgb,
                     onTap: () => setState(() => _rgb = rgb),
                   ),
-                _Swatch(
+                ColorSwatchButton(
                   rgb: null,
                   name: 'Цвет материала (снять покраску)',
                   active: _rgb == null,
@@ -324,7 +324,7 @@ class _PaintPanelState extends State<PaintPanel> {
       padding: const EdgeInsets.only(top: 4),
       child: Row(
         children: [
-          _Swatch(
+          ColorSwatchButton(
             rgb: r.rgb,
             name: 'Перекрасить в выбранный цвет: ${paintColorName(_rgb)}',
             onTap: () => c.setPaint([...rules]..[i] = r.withColor(_rgb)),
@@ -415,8 +415,8 @@ class _PaintPanelState extends State<PaintPanel> {
 }
 
 /// Кружок цвета; null — перечёркнутый «цвет материала».
-class _Swatch extends StatelessWidget {
-  const _Swatch({
+class ColorSwatchButton extends StatelessWidget {
+  const ColorSwatchButton({
     required this.rgb,
     required this.name,
     required this.onTap,

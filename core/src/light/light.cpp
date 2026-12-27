@@ -233,8 +233,11 @@ json lightJson(const Light& l) {
             {"lumens", l.lumens},
             {"color", col},
             {"body", l.body ? json("body:" + std::to_string(l.body)) : json(nullptr)},
+            {"place", nullptr},
             {"holder", nullptr},
             {"screen", {{"origin", v(l.screen.o)}, {"x", v(l.screen.x)}, {"y", v(l.screen.y)}, {"size", l.screenSize}}}};
+  if (l.shape != Light::Body)
+    j["place"] = {{"origin", v(l.place.o)}, {"x", v(l.place.x)}, {"y", v(l.place.y)}, {"normal", v(l.place.n)}};
   if (l.holderDiameter > 0 && l.holderHeight > 0)
     j["holder"] = {{"diameter", l.holderDiameter}, {"height", l.holderHeight}, {"gap", l.holderGap}};
   return j;

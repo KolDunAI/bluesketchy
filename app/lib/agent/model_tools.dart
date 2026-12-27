@@ -269,6 +269,19 @@ class ModelTools {
           d,
           (s) => {
             'bodies': _bodies(s),
+            if (s.lights.isNotEmpty)
+              'lights': [
+                for (final l in s.lights)
+                  {
+                    'id': l.id,
+                    'kind': l.kind,
+                    'on': l.on,
+                    'position': [for (final v in l.position) (v * 1000).round() / 1000],
+                    'direction': [for (final v in l.direction) (v * 1000).round() / 1000],
+                    'lumens': l.lumens,
+                    if (l.body != 0) 'body': 'body:${l.body}',
+                  },
+              ],
             'datums': [
               for (final x in s.datums)
                 if (!x.ref.startsWith('origin'))
@@ -302,6 +315,17 @@ class ModelTools {
     return _withScene(d, (s) async {
       final imgs = <List<int>>[], legends = <Object?>[];
       for (final view in views.take(4)) {
+        if (a['light'] == true) {
+          final (png, leg) = await renderLitPng(
+            s,
+            view,
+            width: _int(a['width'] ?? 900, 'width'),
+            height: _int(a['height'] ?? 680, 'height'),
+          );
+          imgs.add(png);
+          legends.add(leg);
+          continue;
+        }
         final (png, leg) = await renderModelPng(
           s,
           view,
@@ -322,6 +346,66 @@ class ModelTools {
         if (bad.isNotEmpty) 'problems': bad,
       }, images: imgs);
     });
+  }
+
+  Future<McpResult> _shadow(Map<String, Object?> a) async {
+    _need3d();
+    final d = _doc;
+    await _computed(d);
+    final lights = await _withScene(d, (s) async => s.lights);
+    final id = a['light'] == null ? null : _int(a['light'], 'light');
+    final l = lights.where((l) => id == null ? l.on : l.id == id).firstOrNull;
+    if (l == null) {
+      _bad(id == null ? 'нет включённых источников света: add_feature("light", …)' : 'нет источника света #$id');
+    }
+    if (!l.on) _bad('источник света #${l.id} выключен');
+    final rect = a['rect'];
+    if (rect != null && !(rect is List && rect.length == 4 && rect.every((x) => x is num))) {
+      _bad('rect: нужны четыре числа [u0, v0, u1, v1] в мм');
+    }
+    final m = await d.computeShadow({
+      'lights': [l.id],
+      'screen': {'origin': l.screen.origin, 'x': l.screen.x, 'y': l.screen.y},
+      'rect': ?rect,
+      'pixels': _int(a['pixels'] ?? 700, 'pixels').clamp(64, 1600),
+      'outline_pixels': 2048,
+    });
+    final du = (m.rect[2] - m.rect[0]) / m.w, dv = (m.rect[3] - m.rect[1]) / m.h;
+    // граница мягкой тени — там, где закрыта половина света
+    var half = 0, full = 0, soft = 0;
+    var x0 = m.w, y0 = m.h, x1 = -1, y1 = -1;
+    for (var i = 0; i < m.w * m.h; i++) {
+      final s = m.shade(i);
+      if (s > 0.98) {
+        full++;
+      } else if (s > 0.02) {
+        soft++;
+      }
+      if (s < 0.5) continue;
+      half++;
+      x0 = math.min(x0, i % m.w);
+      x1 = math.max(x1, i % m.w);
+      y0 = math.min(y0, i ~/ m.w);
+      y1 = math.max(y1, i ~/ m.w);
+    }
+    double r(double v) => (v * 100).round() / 100;
+    final regions = m.outlines.isEmpty ? const <Object?>[] : m.outlines.first['regions'] as List;
+    return McpResult({
+      'light': l.id,
+      'screen': {'origin': m.plane.origin, 'x': m.plane.x, 'y': m.plane.y},
+      'rect_mm': [for (final v in m.rect) r(v)],
+      'shadow_mm': half == 0
+          ? null
+          : [r(m.rect[0] + x0 * du), r(m.rect[1] + y0 * dv), r(m.rect[0] + (x1 + 1) * du), r(m.rect[1] + (y1 + 1) * dv)],
+      'shadow_area_mm2': r(half * du * dv),
+      'full_shadow_area_mm2': r(full * du * dv),
+      'soft_edge_area_mm2': r(soft * du * dv),
+      'point_light_outline': {
+        'regions': regions.length,
+        'holes': [for (final g in regions) ((g as Map)['holes'] as List).length].fold<int>(0, (a, b) => a + b),
+      },
+      'max_lux': m.lux.isEmpty ? 0 : r(m.lux.reduce(math.max)),
+    }, images: [await renderShadowPng(m)]);
   }
 
   Future<List<int>> _sketchPng(CoreDocument d, int id, Map<String, Object?> a) => renderSketchPng(
@@ -805,17 +889,35 @@ class ModelTools {
       'render_model',
       'Картинка 3D-модели: тела, видимые рёбра, невидимые пунктиром, скетчи. labels=faces|edges|all подписывает '
           'грани F1.. и рёбра E1.. и возвращает их ссылки для операций. views — до 4 видов: '
-          '${kAgentViews.keys.join(', ')} или {"dir":[x,y,z]}.',
+          '${kAgentViews.keys.join(', ')} или {"dir":[x,y,z]}. light=true — модель освещают её источники света, с тенями '
+          '(без рёбер и подписей).',
       {
         'views': {'type': 'array', 'items': <String, Object?>{}},
         'labels': _en(['none', 'bodies', 'faces', 'edges', 'all']),
         'hidden_edges': _b,
         'sketches': _b,
+        'light': _b,
         'highlight': {'type': 'array', 'items': _s, 'description': 'ссылки body:/face:/edge: — подсветить красным'},
         'width': _i,
         'height': _i,
       },
       _render,
+      readOnly: true,
+    ),
+    McpTool(
+      'shadow',
+      'Тень модели от источника света на его экране: карта (светлое — свет, тёмное — тень), границы и площадь в мм '
+          'экрана, мягкий край. Экран задаёт поле screen источника.',
+      {
+        'light': {'type': 'integer', 'description': 'id источника; без него — первый включённый'},
+        'rect': {
+          'type': 'array',
+          'items': {'type': 'number'},
+          'description': 'часть экрана [u0, v0, u1, v1] в мм; без неё — вся тень',
+        },
+        'pixels': {'type': 'integer', 'description': 'точек по длинной стороне, 64–1600 (по умолчанию 700)'},
+      },
+      _shadow,
       readOnly: true,
     ),
     McpTool(
@@ -871,7 +973,7 @@ class ModelTools {
     McpTool(
       'add_feature',
       'Добавить операцию в историю после маркера отката: extrude, revolve, fillet, chamfer, shell, hole, boolean, '
-          'primitive, plane, pattern_*, mirror_body, sweep, loft, pipe, coil и др. Возвращает id, статус и тела.',
+          'primitive, plane, pattern_*, mirror_body, sweep, loft, pipe, coil, light (источник света) и др. Возвращает id, статус и тела.',
       {
         'type': _s,
         'params': _o,

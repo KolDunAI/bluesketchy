@@ -261,7 +261,7 @@ TEST_CASE("light: saved, reopened with the geometry cache, later features kept")
   auto path = (std::filesystem::temp_directory_path() / "bs_light.bsk").string();
   bs_doc* d = bs_doc_new(nullptr);
   add(d, "light", {{"kind", "candle"}, {"shape", "cylinder"}, {"diameter", "6 mm"}, {"length", "12 mm"}, {"height", "0 mm"},
-                   {"flip", false}, {"beam", "360 deg"}, {"holder_diameter", "38 mm"}, {"holder_height", "18 mm"}});
+                   {"beam", "360 deg"}, {"holder_diameter", "38 mm"}, {"holder_height", "18 mm"}});
   box(d, 60, 0, "origin/xy", "10 mm", "10 mm", "30 mm");
   settle(d);
   json was = lights(d);

@@ -451,14 +451,15 @@ bool Tracer::render(const Job& j) {
   }
 
   const int aa = j.quality ? 2 : 1;      // primary rays per pixel side
-  const int shadow = j.quality ? 6 : 2;  // light samples per primary ray
+  const int rays = j.quality ? 6 : 2;    // to each light, per primary ray
+  const int even = j.quality ? 64 : 16;  // parts of the emitter that light a point
   const float gain = (float)(opt.exposure / white_);
   float screenRgb[3];
   linearRgb(kScreenRgb, screenRgb);
   std::vector<std::array<float, 3>> lightRgb(lights_.size());
   for (size_t i = 0; i < lights_.size(); ++i) linearRgb(lights_[i]->rgb, lightRgb[i].data());
 
-  auto shade = [&](float px, float py, uint32_t seed, int sub, float out[4]) {
+  auto shade = [&](float px, float py, float jitter, float out[4]) {
     double sx = px * vw.width / j.w, sy = py * vw.height / j.h;
     V3 o = R * (sx - vw.m[3]) + U * (sy - vw.m[7]) + D * (startD - vw.m[11]);
     const float of[3] = {(float)o.x, (float)o.y, (float)o.z};
@@ -529,25 +530,41 @@ bool Tracer::render(const Job& j) {
     for (size_t li = 0; li < lights_.size(); ++li) {
       auto& em = emit_[li];
       if (em.empty()) continue;
-      int cnt = (int)std::min<size_t>(shadow, em.size());
-      double e = 0;
-      for (int i = 0; i < cnt; ++i) {
-        // Another part of the emitter for every sample, spread evenly over it.
-        size_t q = (seed + ((uint64_t)i * aa * aa + sub) * em.size() / ((size_t)cnt * aa * aa)) % em.size();
-        const Emit& s = em[q];
-        V3 d = V3(s.p) - p;
-        double r = d.len();
-        if (r < 1e-9) continue;
-        d = d * (1 / r);
-        double cs = dot(n, d);
-        if (cs <= 0 || dot(g, d) <= 0) continue;
-        double c = -dot(V3(s.n), d);
-        double k = s.lambert ? std::max(0.0, c) / kPi : beam_[li].peak * beam_[li].at(c);
-        if (k <= 0) continue;
-        const float df[3] = {(float)d.x, (float)d.y, (float)d.z};
-        if (bvh_.blocked(pf, df, 0, (float)r * 0.9999f, blocks_.data())) continue;
-        e += lights_[li]->lumens / cnt * k * cs / (r * r) * 1e6;
+      // How much light would come if nothing were in the way: from the same
+      // parts at every pixel, so lit surfaces stay smooth.
+      auto toward = [&](size_t q, V3* d, double* r) {
+        *d = V3(em[q].p) - p;
+        *r = d->len();
+        if (*r < 1e-9) return false;
+        *d = *d * (1 / *r);
+        return dot(*d, g) > 0;
+      };
+      const size_t step = (em.size() + even - 1) / even;
+      double upTo[64], all = 0, r;
+      V3 d;
+      int parts = 0;
+      for (size_t q = 0; q < em.size(); q += step) {
+        double cs;
+        if (toward(q, &d, &r) && (cs = dot(n, d)) > 0) {
+          double c = -dot(V3(em[q].n), d);
+          all += (em[q].lambert ? std::max(0.0, c) / kPi : beam_[li].peak * beam_[li].at(c)) * cs / (r * r);
+        }
+        upTo[parts++] = all;
       }
+      if (all <= 0) continue;
+      // Rays tell which share of it arrives: each stands for an equal part of
+      // the light, and every ray of a pixel goes to another place.
+      const int cnt = (int)std::min<size_t>(rays, em.size());
+      int came = 0;
+      for (int i = 0, at = 0; i < cnt; ++i) {
+        double want = all * (i + jitter) / cnt;
+        while (at + 1 < parts && upTo[at] <= want) ++at;
+        size_t q = at * step, near = std::min(q + (size_t)(jitter * step), em.size() - 1);
+        if (!toward(near, &d, &r)) toward(q, &d, &r);
+        const float df[3] = {(float)d.x, (float)d.y, (float)d.z};
+        if (!bvh_.blocked(pf, df, 0, (float)r * 0.9999f, blocks_.data())) ++came;
+      }
+      const double e = lights_[li]->lumens / parts * all * came / cnt * 1e6;
       for (int k = 0; k < 3; ++k) light[k] += (float)e * gain * lightRgb[li][k];
     }
     for (int k = 0; k < 3; ++k) out[k] = col[k] * light[k];
@@ -562,8 +579,7 @@ bool Tracer::render(const Job& j) {
           float c[4];
           // Interleaved gradient: neighbouring pixels take different parts.
           float ign = std::fmod(52.9829189f * std::fmod(0.06711056f * x + 0.00583715f * y, 1.0f), 1.0f);
-          uint32_t seed = (uint32_t)(ign * kEmit);
-          shade(x + (s % aa + 0.5f) / aa, y + (s / aa + 0.5f) / aa, seed, s, c);
+          shade(x + (s % aa + 0.5f) / aa, y + (s / aa + 0.5f) / aa, (s + ign) / (aa * aa), c);
           // Soft shoulder per sample, so bright edges stay smooth too.
           for (int k = 0; k < 3; ++k) sum[k] += c[k] <= 0.7f ? c[k] : 1 - 0.3f * std::exp((0.7f - c[k]) / 0.3f);
           sum[3] += c[3];
