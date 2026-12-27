@@ -67,7 +67,7 @@ CAD-specific (do not copy; only mine for layout patterns):
 | `lib/drawing/drawing_screen.dart` + `drawing_sheet.dart` | 534+1126 | Drawing sheet with projected views, title block |
 | `lib/projects/projects_screen.dart` | 308 | Project grid home screen (§6.1) |
 | `lib/export/*` | 276+257+146+142+130+84 | Export screen (WYSIWYG preview), STL dialog, thumbnails |
-| `lib/cloud/*`, `lib/settings/screen_calibration.dart` | 155+185+147, 334 | WebDAV sync UI; ruler-based screen calibration dialog |
+| `lib/cloud/*`, `lib/settings/screen_calibration.dart` | 155+185+147, 334 | Google Drive / WebDAV sync (see `cloud-sync.md`); ruler-based screen calibration dialog |
 | `lib/state/editor_controller.dart`, `op_specs.dart`, `sketch_measure.dart` | 5883+192+252 | App state, operation field specs, measurement — not UI-kit |
 
 ## 3. Design tokens (exact values)

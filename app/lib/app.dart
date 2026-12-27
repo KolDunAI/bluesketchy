@@ -122,6 +122,8 @@ class _AppShellState extends State<AppShell>
     implements AppControlHost {
   EditorController? _editor;
   late final CloudSync _cloud;
+  late final Timer _cloudTimer;
+  bool _foreground = true;
   late final AgentController _agent;
   late final AgentBridge _bridge;
 
@@ -131,6 +133,11 @@ class _AppShellState extends State<AppShell>
     WidgetsBinding.instance.addObserver(this);
     _cloud = CloudSync(settings: widget.settings, library: widget.library);
     CloudSync.instance = _cloud;
+    _cloud.addListener(_onCloud);
+    // правки с других устройств приходят и тогда, когда окно не трогают
+    _cloudTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (_foreground) _cloud.syncNow(silent: true);
+    });
     _agent = AgentController(settings: widget.settings, core: widget.core);
     _bridge = AgentBridge(
       settings: widget.settings,
@@ -159,6 +166,8 @@ class _AppShellState extends State<AppShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cloudTimer.cancel();
+    _cloud.removeListener(_onCloud);
     agentBridge = null;
     AppControl.instance?.dispose();
     AppControl.instance = null;
@@ -173,10 +182,75 @@ class _AppShellState extends State<AppShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      _foreground = false;
       final e = _editor;
       if (e != null) e.save().then((_) => _cloud.pushFile(e.path));
-    } else if (state == AppLifecycleState.resumed && _editor == null) {
-      _cloud.syncNow();
+    } else if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      _cloud.syncNow(silent: _editor != null);
+    }
+  }
+
+  // ---- сообщения синхронизации --------------------------------------------
+
+  /// Версия из облака, о которой уже сказали.
+  String? _toldEtag;
+
+  void _onCloud() {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    for (final n in _cloud.takeNotices()) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(n), duration: const Duration(seconds: 10)),
+      );
+    }
+    final o = _cloud.outdated;
+    final e = _editor;
+    if (o == null || e == null || o.etag == _toldEtag) return;
+    if (e.path.split(RegExp(r'[\\/]')).last != o.name) return;
+    _toldEtag = o.etag;
+    messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 20),
+        content: Text(
+          o.conflict
+              ? 'Этот проект правили и на другом устройстве. При закрытии сохранятся обе версии.'
+              : 'На другом устройстве есть новая версия этого проекта.',
+        ),
+        action: SnackBarAction(
+          label: o.conflict ? 'Сохранить обе' : 'Обновить',
+          onPressed: () => _reopen(e),
+        ),
+      ),
+    );
+  }
+
+  /// Закрыть проект, забрать его версию из облака и открыть снова.
+  Future<void> _reopen(EditorController e) async {
+    if (!identical(_editor, e)) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await closeProject();
+      await _cloud.syncNow();
+      if (mounted && _editor == null) await openProject(e.path);
+    } on StateError catch (x) {
+      messenger.showSnackBar(SnackBar(content: Text(x.message)));
+    } on CoreException catch (x) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Не удалось открыть: ${x.message}')),
+      );
+    }
+  }
+
+  /// Открыть файл проекта. Синхронизация не меняет его, пока редактор не
+  /// закрыт: [CloudSync.release] вызывает [_openEditor].
+  Future<CoreDocument> _read(String path) async {
+    _cloud.hold(path);
+    try {
+      return (await widget.core.open(path)).$1;
+    } on Object {
+      _cloud.release(path);
+      rethrow;
     }
   }
 
@@ -269,7 +343,7 @@ class _AppShellState extends State<AppShell>
       throw StateError('Проектов с таким именем несколько, укажите path из list_projects');
     }
     if (hits.isNotEmpty) {
-      final (doc, _) = await widget.core.open(hits.single.path);
+      final doc = await _read(hits.single.path);
       await _swapEditor(doc, hits.single.path);
       return;
     }
@@ -280,7 +354,7 @@ class _AppShellState extends State<AppShell>
     final path = await widget.library.importBytes(
       await File(nameOrPath).readAsBytes(),
     );
-    final (doc, _) = await widget.core.open(path);
+    final doc = await _read(path);
     await _swapEditor(doc, path);
   }
 
@@ -289,7 +363,9 @@ class _AppShellState extends State<AppShell>
     final n = name.trim();
     if (n.isEmpty) throw StateError('Пустое имя проекта');
     final doc = widget.core.newDocument(name: n);
-    await _swapEditor(doc, widget.library.newPath());
+    final path = widget.library.newPath();
+    _cloud.hold(path);
+    await _swapEditor(doc, path);
   }
 
   Future<void> _swapEditor(CoreDocument doc, String path) async {
@@ -297,9 +373,13 @@ class _AppShellState extends State<AppShell>
       if (_editor != null) await closeProject();
     } on Object {
       doc.close();
+      _cloud.release(path);
       rethrow;
     }
-    if (!mounted) return doc.close();
+    if (!mounted) {
+      _cloud.release(path);
+      return doc.close();
+    }
     // окна поверх списка проектов (настройки, экспорт) не мешают
     Navigator.of(context).popUntil((r) => r.isFirst);
     _openEditor(doc, path);
@@ -347,7 +427,17 @@ class _AppShellState extends State<AppShell>
     c.startFirstSketch();
     _editor = c;
     _agent.attach(c);
-    _cloud.openPath = path;
+    // файл закрытого проекта снова доступен синхронизации, когда дописано
+    // последнее сохранение
+    var released = false;
+    Future<void> closed() async {
+      if (released) return;
+      released = true;
+      await c.pendingSave;
+      _cloud.release(path);
+      unawaited(_cloud.pushFile(path));
+    }
+
     final meta = thumb == null ? null : ThumbMeta.fromPng(thumb);
     _fileThumbSig[path] = meta?.sig;
     late final ProjectRoute route;
@@ -355,9 +445,7 @@ class _AppShellState extends State<AppShell>
       if (!mounted) return;
       final nav = Navigator.of(context);
       nav.popUntil((r) => r == route || r.isFirst);
-      _cloud.openPath = null;
-      await c.pendingSave;
-      unawaited(_cloud.pushFile(path));
+      await closed();
       if (route.isCurrent) nav.pop();
     };
     Widget? face(ProjectEntry? e) =>
@@ -377,11 +465,7 @@ class _AppShellState extends State<AppShell>
         onClose: () async {
           // сохранение идёт в фоне; сохранённый проект — в облако, карточка
           // обновится (окно закрывается сразу, не ждём)
-          _cloud.openPath = null;
-          (c.pendingSave ?? Future<void>.value()).whenComplete(() {
-            _cloud.pushFile(path);
-            widget.library.refresh();
-          });
+          unawaited(closed().whenComplete(widget.library.refresh));
           // карточка могла переехать (свежие — первыми): ищем её заново
           await widget.library.refresh();
           await WidgetsBinding.instance.endOfFrame;
@@ -400,6 +484,7 @@ class _AppShellState extends State<AppShell>
     );
     Navigator.of(context).push(route).then((_) {
       if (identical(_editor, c)) _editor = null;
+      unawaited(closed());
       _agent.detach(c);
       // окно ещё уезжает и рисует документ: закрываем его после перехода
       route.completed.whenComplete(c.dispose);
@@ -435,12 +520,14 @@ class _AppShellState extends State<AppShell>
     final doc = widget.core.newDocument(
       name: ProjectLibrary.defaultName(DateTime.now()),
     );
-    _openEditor(doc, widget.library.newPath());
+    final path = widget.library.newPath();
+    _cloud.hold(path);
+    _openEditor(doc, path);
   }
 
   Future<void> _open(ProjectEntry e, Rect? from) async {
     try {
-      final (doc, _) = await widget.core.open(e.path);
+      final doc = await _read(e.path);
       if (mounted)
         _openEditor(doc, e.path, from: from, thumb: e.thumbnail, entry: e);
     } on CoreException catch (x) {

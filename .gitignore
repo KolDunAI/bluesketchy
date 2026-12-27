@@ -7,6 +7,7 @@ key.properties
 *.keystore
 *.p12
 *.pem
+client_secret*.json
 
 # Сборка
 build/

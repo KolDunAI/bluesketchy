@@ -93,4 +93,23 @@ class ProjectLibrary extends ChangeNotifier {
     doc.close();
     await refresh();
   }
+
+  /// Копия файла проекта [from] в [to] под именем [rename]. Файл, который
+  /// ядро не открыло, копируется как есть. Возвращает прежнее имя проекта.
+  Future<String> copyFile(String from, String to, String Function(String name) rename) async {
+    try {
+      final (doc, _) = await core.open(from);
+      try {
+        final name = doc.name;
+        doc.rename(rename(name));
+        await doc.save(to);
+        return name;
+      } finally {
+        doc.close();
+      }
+    } on CoreException {
+      await store.write(to, await store.read(from));
+      return from.split(RegExp(r'[\\/]')).last;
+    }
+  }
 }

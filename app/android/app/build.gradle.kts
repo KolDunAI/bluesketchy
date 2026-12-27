@@ -72,6 +72,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // вход в Google Drive (GoogleSignIn.kt)
+    implementation("com.google.android.gms:play-services-auth:21.4.0")
+}
+
 flutter {
     source = "../.."
 }

@@ -131,10 +131,10 @@ void main() {
     // открытый в редакторе файл не перезаписывается
     File('$db/p1.bsk').writeAsStringSync('B3');
     await b.pushFile('$db/p1.bsk');
-    a.openPath = '$da/p1.bsk';
+    a.hold('$da/p1.bsk');
     await a.syncNow();
     expect(File('$da/p1.bsk').readAsStringSync(), 'B2');
-    a.openPath = null;
+    a.release('$da/p1.bsk');
     await a.syncNow();
     expect(File('$da/p1.bsk').readAsStringSync(), 'B3');
 
