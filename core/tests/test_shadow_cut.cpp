@@ -181,6 +181,7 @@ TEST_CASE("shadow cut: the shadow takes the shape of the area") {
   Poly st = star();
   int64_t sk = polySketch(d, {st});
   std::string ref = regionOf(profiles(d, sk), areaOf(st));
+  settle(d);  // a preview is built on the finished model
   double whole = volume(Bodies(d).get(box)), waste = 0;
   json p = {{"bodies", {body(box)}}, {"light", feat(light)}, {"profiles", {ref}}, {"overhangs", "none"}};
   // The preview shows exactly what will be taken away.
