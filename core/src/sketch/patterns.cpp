@@ -66,6 +66,7 @@ Status Sketch::pattern(const std::vector<int64_t>& idsIn, int kind, const json& 
   auto ids = normalizeSelection(idsIn, &st);
   if (!st.ok()) return st;
   if (Status b = basicOnly(ids); !b.ok()) return b;
+  if (Status b = fewPictureCurves(ids); !b.ok()) return b;
   pushUndo();
   Pattern pat;
   pat.kind = kind;

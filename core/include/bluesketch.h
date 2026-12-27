@@ -38,7 +38,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 
 #define BS_API_VERSION_MAJOR 0
-#define BS_API_VERSION_MINOR 30
+#define BS_API_VERSION_MINOR 32
 #define BS_API_VERSION_PATCH 0
 /* major*10000 + minor*100 + patch */
 BS_API int32_t bs_api_version(void);
@@ -314,6 +314,8 @@ typedef enum bs_sk_entity_type_e {
                                  something refers to it. bs_sk_unexternal / bs_sk_replace_refs fix it */
 #define BS_SKE_PASSIVE 256u   /* 0.29: dashed projection: kept for constraints and snaps, not in profiles.
                                  Projections without it (solid) bound regions like ordinary curves */
+
+#define BS_SKE_PICTURE 512u   /* 0.32: contour of an imported picture (bs_sk_picture_set): moves only as a whole */
 
 BS_API int32_t bs_sk_add_point(bs_sketch* sk, double x, double y, int64_t* out_id);
 /* Creates a line plus its two endpoint POINT entities. */
@@ -897,6 +899,28 @@ BS_API int32_t bs_gpu_render2(const bs_gpu_view* view, const bs_gpu_draw* draws,
                               const bs_gpu_line_draw* lines, int32_t n_lines, float depth_bias,
                               int32_t color_w, int32_t color_h, uint8_t* color_out,
                               int32_t id_w, int32_t id_h, int32_t* id_out);
+
+/* ------------------------------------------------------------------ *
+ * Pictures -> sketch contours (0.32). docs/ffi-api.md, 11.2.
+ * A picture is opened once (pixels or SVG text), traced as often as
+ * needed for a preview (any thread) and then put into a sketch.
+ * ------------------------------------------------------------------ */
+typedef struct bs_image bs_image;
+
+/* rgba: w * h * 4 bytes, top row first, straight alpha. NULL on error. */
+BS_API bs_image* bs_image_open_rgba(const uint8_t* rgba, int32_t w, int32_t h);
+BS_API bs_image* bs_image_open_svg(const char* text, int64_t len);
+BS_API void bs_image_close(bs_image* img);
+BS_API int32_t bs_image_info_json(bs_image* img, char** out);
+BS_API int32_t bs_image_trace_json(bs_image* img, const char* options_json, char** out);
+
+/* Contours of img go into the sketch as lines and arcs, one undo step.
+ * replace: 0, or the id of a picture whose contours they take the place
+ * of. out: {"picture", "edges", "pieces"}. */
+BS_API int32_t bs_sk_picture_set(bs_sketch* sk, bs_image* img, const char* options_json, int64_t replace, char** out);
+BS_API int32_t bs_sk_pictures_json(bs_sketch* sk, char** out);
+/* The contours become ordinary lines and arcs (up to 200). */
+BS_API int32_t bs_sk_picture_unlink(bs_sketch* sk, int64_t picture);
 
 #ifdef __cplusplus
 }

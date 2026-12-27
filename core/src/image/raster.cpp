@@ -227,6 +227,13 @@ Raster rasterFrom(int w, int h, const uint8_t* rgba) {
     }
   }
   r.hasAlpha = clear > n / 200;
+  size_t steps = 0, ramps = 0;
+  for (int y = 0; y < r.h; ++y)
+    for (int x = 1; x < r.w; ++x) {
+      const float d = std::abs(r.lum[(size_t)y * r.w + x] - r.lum[(size_t)y * r.w + x - 1]);
+      (d > 0.6f ? steps : ramps) += d > 0.1f;
+    }
+  r.hard = steps > 4 * ramps;
   return r;
 }
 
@@ -250,7 +257,7 @@ json rasterHints(const Raster& r) {
 
 std::vector<Polyline> rasterInk(const Raster& r, const Options& o, double minArea, double* used) {
   const int w = r.w, h = r.h;
-  const double side = std::max(w, h), sigma = std::max(0.0, o.smooth) * std::max(1.0, side / 1000);
+  const double side = std::max(w, h), sigma = std::max(0.0, o.smooth) * std::max(r.hard ? 1.5 : 1.0, side / 1000);
   double t = o.threshold;
   Field f;
   if (o.method == "subject") {

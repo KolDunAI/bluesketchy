@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <numeric>
+#include <set>
 #include <unordered_map>
 
 #include "sketch/sketch.h"
@@ -772,11 +773,34 @@ std::vector<Region> Sketch::regions() const {
     if (best >= 0) holesOf[best].push_back(n);
   }
 
+  // Position of a picture's curve among all of that picture (names of long contours stay short).
+  std::map<int64_t, int> inPicture;
+  {
+    std::map<int64_t, int> n;
+    for (auto& [id, e] : ents_)
+      if (e.picture && e.type != Point) inPicture[id] = n[e.picture]++;
+  }
   auto signature = [&](const Face& f) {
     std::vector<std::string> parts;
+    std::set<std::pair<int64_t, bool>> pic;  // curves of pictures: runs "first~last+"
     for (int h : f.hes) {
       const Curve& c = curves[segs[hes[h].seg].curve];
+      if (inPicture.count(c.id)) {
+        pic.insert({c.id, hes[h].fwd});
+        continue;
+      }
       parts.push_back(std::to_string(c.id) + (hes[h].fwd ? "+" : "-"));
+    }
+    // A contour is walked one way round, but its arcs point either way: the material side tells
+    // the same for all of them.
+    auto way = [&](const std::pair<int64_t, bool>& p) { return (ents_.at(p.first).side < 0) != p.second; };
+    for (auto it = pic.begin(); it != pic.end();) {
+      auto last = it, next = std::next(it);
+      while (next != pic.end() && ents_.at(next->first).picture == ents_.at(it->first).picture &&
+             inPicture[next->first] == inPicture[last->first] + 1 && way(*next) == way(*it))
+        last = next++;
+      parts.push_back(std::to_string(it->first) + (last == it ? "" : "~" + std::to_string(last->first)) + (way(*it) ? "+" : "-"));
+      it = next;
     }
     std::sort(parts.begin(), parts.end());
     parts.erase(std::unique(parts.begin(), parts.end()), parts.end());
@@ -844,6 +868,17 @@ std::vector<Region> Sketch::regions() const {
     return L;
   };
 
+  // Regions along the contours of a picture: is it the chosen part or not?
+  auto ofPicture = [&](const Face& f, Region* r) {
+    for (int h : f.hes) {
+      const Entity& e = ents_.at(curves[segs[hes[h].seg].curve].id);
+      if (!e.picture || !e.side) continue;
+      r->picture = e.picture;
+      r->material = (e.side > 0) == hes[h].fwd;  // the region is on the left of the way round it
+      return true;
+    }
+    return false;
+  };
   std::vector<Region> result;
   std::map<std::string, int> seen;
   for (int q : pos) {
@@ -865,6 +900,9 @@ std::vector<Region> Sketch::regions() const {
     for (auto& h : hs) id += "|" + h;
     if (seen[id]++) id += "#" + std::to_string(seen[id] - 1);
     r.id = id;
+    if (!inPicture.empty() && !ofPicture(f, &r))
+      for (int h : holesOf[q])
+        if (ofPicture(faces[h], &r)) break;
     double bx0 = 1e300, by0 = 1e300, bx1 = -1e300, by1 = -1e300;
     for (auto& p : f.poly) {
       bx0 = std::min(bx0, p[0]);
@@ -898,11 +936,13 @@ json Sketch::profilesJson(int64_t featureId) const {
       for (auto& p : h.poly) hp.push_back({p[0], p[1]});
       holes.push_back(hp);
     }
-    arr.push_back({{"id", "sketch:" + std::to_string(featureId) + "/" + r.id},
+    json one = {{"id", "sketch:" + std::to_string(featureId) + "/" + r.id},
                    {"area", r.area},
                    {"outer", outer},
                    {"holes", holes},
-                   {"bbox", {r.bbox[0], r.bbox[1], r.bbox[2], r.bbox[3]}}});
+                   {"bbox", {r.bbox[0], r.bbox[1], r.bbox[2], r.bbox[3]}}};
+    if (r.picture) one["picture"] = r.picture, one["material"] = r.material;
+    arr.push_back(std::move(one));
   }
   return arr;
 }

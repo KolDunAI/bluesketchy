@@ -11,8 +11,9 @@
 #include <string>
 #include <vector>
 
+#include "bluesketch.h"
 #include "clipper/clipper.hpp"
-#include "expr/expr.h"
+#include "params/params.h"
 #include "util/json.h"
 
 namespace bs::img {
@@ -82,6 +83,7 @@ struct Raster {
   int w = 0, h = 0;
   std::vector<float> lum, r, g, b, a;  // 0..1, lum over white
   bool hasAlpha = false;
+  bool hard = false;  // black and white with stepped edges, nothing in between
 };
 Raster rasterFrom(int w, int h, const uint8_t* rgba);
 // Ink outlines in pixels (y down), even-odd.
@@ -109,7 +111,8 @@ Status parseSvg(const char* text, size_t len, SvgImage* out);
 
 // ---- fit.cpp
 // Lines and arcs within tol of a polyline. grain: size of a pixel (0 for exact outlines).
-std::vector<Seg> fitCurve(const Polyline& p, bool closed, double tol, double grain);
+// sharpen: blunted corners go to where their sides meet.
+std::vector<Seg> fitCurve(const Polyline& p, bool closed, double tol, double grain, bool sharpen = true);
 // Pairs of contours (or a contour with itself) that touch or cross; indices, sorted.
 std::vector<int> crossingContours(const std::vector<Contour>& c, double gap);
 Polyline tessellate(const std::vector<Seg>& segs, double tol);
@@ -139,7 +142,7 @@ class Image {
   Raster raster_;
   SvgImage svg_;
   mutable std::mutex mu_;
-  mutable Ink cache_;
+  mutable std::vector<Ink> cache_;   // the last few, newest at the back
 };
 
 }  // namespace bs::img

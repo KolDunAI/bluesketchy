@@ -233,6 +233,7 @@ Status Sketch::mirror(const std::vector<int64_t>& idsIn, int64_t axis, json* out
   if (!st.ok()) return st;
   if (Status b = basicOnly(ids); !b.ok()) return b;
   if (ids.empty()) return Status::Err(BS_ERR_INVALID_ARG, "Нечего отражать");
+  if (Status b = fewPictureCurves(ids); !b.ok()) return b;
   auto refl = [&](double x, double y, double* rx, double* ry) {
     double t = (x - ax) * dx + (y - ay) * dy;
     double px = ax + t * dx, py = ay + t * dy;

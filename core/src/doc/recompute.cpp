@@ -497,6 +497,28 @@ class Builder {
         *err = "Скетч профиля недоступен";
         return false;
       }
+      auto groupOf = [&]() -> ProfileGroup& {
+        for (auto& x : *groups)
+          if (x.sketch == sid) return x;
+        groups->push_back({sid, fit->second, {}});
+        return groups->back();
+      };
+      // "picture:<id>": everything chosen in a picture, whatever its contours are now.
+      if (rid.rfind("picture:", 0) == 0) {
+        const std::string pid = rid.substr(8);
+        bool any = false;
+        for (auto& reg : sit->second->regions) {
+          if (!reg.material || std::to_string(reg.picture) != pid) continue;
+          any = true;
+          auto& have = groupOf().regions;
+          if (std::none_of(have.begin(), have.end(), [&](auto& x) { return x.id == reg.id; })) have.push_back(reg);
+        }
+        if (!any) {
+          *err = "В чертеже нет картинки, из которой взят профиль";
+          return false;
+        }
+        continue;
+      }
       const sk::Region* found = nullptr;
       for (auto& reg : sit->second->regions)
         if (reg.id == rid) found = &reg;

@@ -67,7 +67,9 @@ add_library(bs_sketch STATIC
   src/sketch/primitives.cpp
   src/sketch/solver.cpp src/sketch/follow.cpp src/sketch/edit.cpp src/sketch/curves.cpp
   src/sketch/profiles.cpp
-  src/sketch/snap.cpp src/sketch/externals.cpp)
+  src/sketch/snap.cpp src/sketch/externals.cpp src/sketch/pictures.cpp
+  src/image/raster.cpp src/image/svg.cpp src/image/fit.cpp src/image/trace.cpp
+  third_party/clipper/clipper.cpp)
 target_include_directories(bs_sketch PUBLIC src include third_party)
 target_compile_definitions(bs_sketch PUBLIC EIGEN_NO_DEBUG)
 target_link_libraries(bs_sketch PUBLIC planegcs)
@@ -171,7 +173,7 @@ endif()
 if(BS_BUILD_TESTS)
   enable_testing()
   add_executable(bs_tests tests/main.cpp tests/test_expr.cpp tests/test_params.cpp
-    tests/test_sketch.cpp tests/test_doc.cpp tests/test_3d.cpp tests/test_paint.cpp)
+    tests/test_sketch.cpp tests/test_doc.cpp tests/test_3d.cpp tests/test_paint.cpp tests/test_picture.cpp)
   target_link_libraries(bs_tests PRIVATE bs_sketch ${BS_CORE_TARGET} bs_miniz)
   if(DEFINED BS_OCCT_USD_GUARD)
     target_compile_definitions(bs_tests PRIVATE BS_OCCT_USD_GUARD=${BS_OCCT_USD_GUARD})
