@@ -2150,7 +2150,9 @@ TEST_CASE("3d: extrude from a body face, along a direction, and sweep along a pa
   REQUIRE(bs_feature_update(d, ob, R"({"direction_ref":"origin/z"})") == BS_OK);
   t = settle(d);
   CHECK(status(t, ob)["status"] == "ok");
-  REQUIRE(bs_feature_update(d, ob, (R"({"direction_ref":")" + top + "\"}").c_str()) == BS_OK);
+  // Built outside the macro: MSVC cannot parse this raw string inside REQUIRE.
+  const std::string dirTop = R"({"direction_ref":")" + top + "\"}";
+  REQUIRE(bs_feature_update(d, ob, dirTop.c_str()) == BS_OK);
   t = settle(d);
   CHECK(status(t, ob)["status"] == "ok");
 

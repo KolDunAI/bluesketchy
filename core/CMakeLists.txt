@@ -179,6 +179,9 @@ if(BS_BUILD_TESTS)
     tests/test_sketch.cpp tests/test_doc.cpp tests/test_3d.cpp tests/test_paint.cpp tests/test_light.cpp tests/test_shadow_cut.cpp
     tests/test_picture.cpp)
   target_link_libraries(bs_tests PRIVATE bs_sketch ${BS_CORE_TARGET} bs_miniz)
+  if(MSVC)
+    target_compile_definitions(bs_tests PRIVATE _USE_MATH_DEFINES)  # M_PI
+  endif()
   if(DEFINED BS_OCCT_USD_GUARD)
     target_compile_definitions(bs_tests PRIVATE BS_OCCT_USD_GUARD=${BS_OCCT_USD_GUARD})
   endif()
