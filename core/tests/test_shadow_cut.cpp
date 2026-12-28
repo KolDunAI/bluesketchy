@@ -439,5 +439,15 @@ TEST_CASE("shadow cut: a drawing with many curves gets flat walls and bridges") 
   CHECK(sh.dark(93.5, 8.5));
   CHECK(sh.dark(97, 97));
   CHECK(!sh.dark(101, 101));
+  // Curved walls are what took the memory.
+  Bodies b(d);
+  REQUIRE(b.count() == 1);
+  int curved = 0;
+  for (int i = 0, n = b.get(box).n_faces; i < n; ++i) {
+    char* p;
+    REQUIRE(bs_scene_face_info_json(b.s, 0, i, &p) == BS_OK);
+    curved += !take(p).value("planar", false);
+  }
+  CHECK(curved == 0);
   bs_doc_close(d);
 }
