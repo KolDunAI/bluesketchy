@@ -50,6 +50,12 @@
 #include <BRepLProp_SLProps.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepTopAdaptor_FClass2d.hxx>
+#include <GeomAPI_Interpolate.hxx>
+#include <GeomAPI_ProjectPointOnCurve.hxx>
+#include <TColStd_HArray1OfReal.hxx>
+#include <TColgp_HArray1OfPnt.hxx>
+#include <TopoDS_Shell.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <BRepOffset_MakeOffset.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
@@ -83,6 +89,7 @@
 #include <TColgp_Array1OfPnt.hxx>
 #include <GC_MakeSegment.hxx>
 #include <ElCLib.hxx>
+#include <ElSLib.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_Line.hxx>
 #include <GProp_GProps.hxx>
@@ -263,8 +270,8 @@ ShapeP make(const TopoDS_Shape& s, std::vector<std::string> names) {
 #ifndef BS_OCCT_USD_GUARD
 #define BS_OCCT_USD_GUARD 0
 #endif
-void keepPeriodic(ShapeUpgrade_UnifySameDomain& u, const TopoDS_Shape& s) {
-  if (BS_OCCT_USD_GUARD) return;
+void keepPeriodic(ShapeUpgrade_UnifySameDomain& u, const TopoDS_Shape& s, bool always = false) {
+  if (BS_OCCT_USD_GUARD && !always) return;
   TopTools_MapOfShape keep;
   for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
     BRepAdaptor_Surface a(TopoDS::Face(f.Current()), false);
@@ -275,10 +282,11 @@ void keepPeriodic(ShapeUpgrade_UnifySameDomain& u, const TopoDS_Shape& s) {
 }
 
 // UnifySameDomain keeping names (merged faces take the smallest name).
-ShapeP unifyNamed(const TopoDS_Shape& s, NameMap nm, const std::string& fallback) {
+// flatOnly: leave periodic faces alone even where the guard is there.
+ShapeP unifyNamed(const TopoDS_Shape& s, NameMap nm, const std::string& fallback, bool flatOnly = false) {
   try {
     ShapeUpgrade_UnifySameDomain u(s, true, true, false);
-    keepPeriodic(u, s);
+    keepPeriodic(u, s, flatOnly);
     u.Build();
     Handle(BRepTools_History) h = u.History();
     NameMap n2 = nm.through(u.Shape(), *h);
@@ -1782,6 +1790,40 @@ class OcctKernel final : public Kernel {
     return r;
   }
 
+  // OCCT sometimes calls a shape with a piece torn out or grown on it a success.
+  // A blend changes the volume by about section x length and never leaves the box of the body.
+  template <class Mk>
+  static bool blendSane(const ShapeP& body, Mk& mk, double v, bool fil) {
+    Bnd_Box b0, b1;
+    BRepBndLib::AddOptimal(S(body), b0, false, false);
+    BRepBndLib::AddOptimal(mk.Shape(), b1, false, false);
+    b0.Enlarge(1e-3 + 0.05 * v);
+    double lo[3], hi[3], l[3], h[3];
+    b0.Get(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    b1.Get(l[0], l[1], l[2], h[0], h[1], h[2]);
+    for (int k = 0; k < 3; ++k)
+      if (l[k] < lo[k] || h[k] > hi[k]) return false;
+    TopTools_IndexedDataMapOfShapeListOfShape ef;
+    TopExp::MapShapesAndAncestors(S(body), TopAbs_EDGE, TopAbs_FACE, ef);
+    double most = 0;
+    for (int c = 1; c <= mk.NbContours(); ++c) {
+      most += 4 * v * v * v;
+      for (int i = 1; i <= mk.NbEdges(c); ++i) {
+        const TopoDS_Edge& e = mk.Edge(c, i);
+        auto fs = rbFacesOf(ef, e);
+        double bend = fs.size() == 2 ? rbEdgeBend(e, fs[0], fs[1]) : M_PI / 2;
+        double half = std::max(0.05, (M_PI - std::min(bend, M_PI)) / 2);  // half of the angle between the faces
+        GProp_GProps g;
+        BRepGProp::LinearProperties(e, g);
+        most += 1.5 * g.Mass() * v * v * (fil ? std::max(0.0, 1 / std::tan(half) - (M_PI / 2 - half)) : 0.5);
+      }
+    }
+    GProp_GProps g0, g1;
+    BRepGProp::VolumeProperties(S(body), g0);
+    BRepGProp::VolumeProperties(mk.Shape(), g1);
+    return std::abs(g1.Mass() - g0.Mass()) <= most + 1e-5 * std::abs(g0.Mass());
+  }
+
   // One OCCT blend over `edges` of `body`; null if OCCT gives up or the result is broken.
   ShapeP occtBlend(const ShapeP& body, const std::vector<int>& edges, double v, bool fil, const std::string& tag,
                    const std::vector<std::string>* names) {
@@ -1793,22 +1835,105 @@ class OcctKernel final : public Kernel {
         BRepFilletAPI_MakeFillet mf(S(body));
         for (int e : edges) mf.Add(v, TopoDS::Edge(map(e + 1)));
         mf.Build();
-        if (!mf.IsDone() || !solidOk(mf.Shape()) || vertexTolerance(mf.Shape()) > tol) return nullptr;
+        if (!mf.IsDone() || !solidOk(mf.Shape()) || vertexTolerance(mf.Shape()) > tol ||
+            !blendSane(body, mf, v, true))
+          return nullptr;
+        std::vector<TopoDS_Edge> es;
+        for (int e : edges) es.push_back(TopoDS::Edge(map(e + 1)));
+        if (!RollingBlend::present(S(body), es, v, mf.Shape())) return nullptr;
         return blendNamed(body, mf, edges, tag, names);
       }
       BRepFilletAPI_MakeChamfer mc(S(body));
       for (int e : edges) mc.Add(v, TopoDS::Edge(map(e + 1)));
       mc.Build();
-      if (!mc.IsDone() || !solidOk(mc.Shape()) || vertexTolerance(mc.Shape()) > tol) return nullptr;
+      if (!mc.IsDone() || !solidOk(mc.Shape()) || vertexTolerance(mc.Shape()) > tol ||
+          !blendSane(body, mc, v, false))
+        return nullptr;
       return blendNamed(body, mc, edges, tag, names);
     } catch (const Standard_Failure&) {
       return nullptr;
     }
   }
 
+  // Fillet by a rolling ball (rolling_blend_occt.inl), one chain of edges after another.
+  ShapeP rollingFillet(const ShapeP& given, const std::vector<int>& edges, double v, const std::string& tag,
+                       std::string* err) {
+    // On a copy (same order of faces and edges): the steps below may touch the
+    // tolerances and curves of the body, which also lives in the cache.
+    ShapeP body = make(BRepBuilderAPI_Copy(S(given)).Shape(), O(given).faceNames);
+    struct Item {
+      EdgeSig sig;
+      TopoDS_Edge edge;
+    };
+    auto en = edgeNames(body);
+    TopTools_IndexedMapOfShape map;
+    TopExp::MapShapes(S(body), TopAbs_EDGE, map);
+    double diag = 1;
+    {
+      Bnd_Box bb;
+      BRepBndLib::Add(S(body), bb);
+      if (!bb.IsVoid()) diag = std::sqrt(bb.SquareExtent());
+    }
+    double tol = std::max(1e-6, 1e-7 * diag);
+    std::vector<Item> items;
+    std::vector<TopoDS_Edge> es;
+    for (int e : edges) {
+      Item it;
+      it.edge = TopoDS::Edge(map(e + 1));
+      it.sig = edgeSig(it.edge);
+      it.sig.name = en[e];
+      items.push_back(it);
+      es.push_back(it.edge);
+    }
+    ShapeP cur = body;
+    for (auto& chain : RollingBlend(S(body), v).chains(es)) {
+      std::vector<TopoDS_Edge> now;
+      std::vector<std::string> names;
+      TopTools_IndexedMapOfShape cm;
+      TopExp::MapShapes(S(cur), TopAbs_EDGE, cm);
+      for (int i : chain) {
+        // An earlier blend may have changed the edge or taken it away.
+        int k = cm.FindIndex(items[i].edge);
+        if (k == 0) k = findEdge(S(cur), items[i].sig, tol) + 1;
+        if (k == 0) continue;
+        bool twice = false;
+        for (auto& x : now) twice |= x.IsSame(cm(k));
+        if (twice) continue;
+        now.push_back(TopoDS::Edge(cm(k)));
+        names.push_back(items[i].sig.name);
+      }
+      if (now.empty()) continue;
+      RollingBlend rb(S(cur), v);
+      RbResult res;
+      std::string why;
+      if (!rb.run(now, res, &why)) {
+        *err = "Скругление не удалось у ребра " + names[0] + ": " + why + ". Уменьшите радиус";
+        return nullptr;
+      }
+      NameMap nm(res.bop->Shape());
+      nm.carry(cur, *res.bop);
+      for (auto& [f, i] : res.arcs) {
+        const std::string n = tag + ".r:" + names[i];
+        const TopTools_ListOfShape& mods = res.bop->Modified(f);
+        for (TopTools_ListIteratorOfListOfShape it(mods); it.More(); it.Next()) nm.set(it.Value(), n);
+        if (mods.IsEmpty() && !res.bop->IsDeleted(f)) nm.set(f, n);
+      }
+      // Merging faces after a blend may break one of them: then leave them as they
+      // are. Round faces next to a blend also hang UnifySameDomain in a loop the
+      // guard does not cover (RelocatePCurvesToNewUorigin).
+      double m0 = res.volume, m1 = 0;
+      ShapeP merged = unifyNamed(res.bop->Shape(), nm, tag + ".v", true);
+      bool fine = solidOk(S(merged)) && rbMeshVolume(S(merged), 2e-3 * v, &m1) &&
+                  std::abs(m1 - m0) < 1e-3 * std::abs(m0);
+      cur = fine ? merged : make(res.bop->Shape(), nm.done(tag + ".v"));
+    }
+    return cur;
+  }
+
   // Fillet / chamfer that keeps going: all edges at once; if OCCT can't, edge
   // by edge; an edge OCCT can't blend is cut (or filled) with the swept corner
   // profile, which runs over neighbouring edges instead of stopping at them.
+  // A fillet that fails there too is rolled as a ball along whole chains of edges.
   ShapeP blendRobust(const ShapeP& body, const std::vector<int>& edges, double v, bool fil, const std::string& tag,
                      std::string* err) {
     TopTools_IndexedMapOfShape map;
@@ -1860,7 +1985,10 @@ class OcctKernel final : public Kernel {
       } catch (const Standard_Failure& e) {
         why = what(e);
       }
+      if (!r && fil)
+        if (auto rolled = rollingFillet(body, edges, v, tag, err)) return rolled;
       if (!r) {
+        if (fil && !err->empty()) return nullptr;
         *err = std::string(fil ? "Скругление не удалось" : "Фаска не удалась") + " у ребра " + g.name + ": " + why +
                (fil ? ". Уменьшите радиус" : ". Уменьшите размер");
         return nullptr;
@@ -2818,6 +2946,7 @@ class OcctKernel final : public Kernel {
   }
 
 #include "occt/shadow_cut_occt.inl"
+#include "occt/rolling_blend_occt.inl"
 };
 
 }  // namespace
