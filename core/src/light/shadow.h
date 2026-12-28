@@ -14,13 +14,14 @@
 
 namespace bs::light {
 
-// Triangles that block light: every body except glowing ones and previews,
-// plus the holders of the lights.
+// Triangles that block light: every body except glowing ones, previews and
+// break-away supports (they are gone when the lamp is lit), plus the holders
+// of the lights.
 struct Occluders {
   std::vector<double> pos;  // xyz
   std::vector<uint32_t> tri;
 };
-// `bodies`: only these bodies (empty = all).
+// `bodies`: only these bodies, supports too if named (empty = all).
 Occluders occluders(const Scene& sc, const std::vector<int64_t>& bodies = {});
 
 struct ShadowMap {

@@ -69,7 +69,7 @@ insert_picture: фото или SVG становится контурами че
   "area":"shadow|light" (выбранное станет тенью или светом), "keep_bottom|top|left|right|front|back": отступ от края тела,
   "loose":"bridge|remove|keep", "bridge_width", "overhangs":"supports|bridges|none", "support_gap":"0.2 mm",
   "overhang_angle", "bridge_span", "print_up": ось, "print_flip"} — вырез в теле, чтобы тень от света повторила рисунок;
-  поддержки печати получаются отдельным телом
+  поддержки печати получаются отдельным телом (print_support, на картинках полупрозрачное, тени не даёт)
 Ссылки: body:<id> (id тела = id операции, создавшей его; join/cut сохраняют id цели),
 face:<body>/<имя>, edge:<body>/<имя>, vertex:<body>/<имя>, sketch:<id>/region:... (профиль),
 sketch:<id>/<entity id> (отрезок скетча как ось), origin/x|y|z, origin/xy|xz|yz, feature:<id>.

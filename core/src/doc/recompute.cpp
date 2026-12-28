@@ -612,6 +612,8 @@ class Builder {
       acc = K->boolean(geom::BoolOp::Fuse, acc, tool, &err);
       if (!acc) return fail(out, err);
       st.bodies[targets[0]] = acc;
+      for (int64_t t : targets)
+        if (!st.supports.count(t)) st.supports.erase(targets[0]);  // now a part of the model
       for (size_t k = 1; k < targets.size(); ++k) st.bodies.erase(targets[k]);
       out.bodies = {targets[0]};
       return;
@@ -1061,6 +1063,7 @@ class Builder {
         ++extra;
         int64_t id = pieceId(b, in.id, extra);
         next.bodies[id] = r.supports;
+        next.supports.insert(id);
         made.push_back(id);
       }
       bridged += r.bridged, dropped += r.dropped, left += r.loose;
@@ -1683,6 +1686,9 @@ class Builder {
       acc = K->boolean(bop, acc, st.bodies[t], &err);
       if (!acc) return fail(out, err);
     }
+    if (op == "join")
+      for (int64_t t : tools)
+        if (!st.supports.count(t)) st.supports.erase(tgt[0]);  // now a part of the model
     if (!p.value("keep_tools", false))
       for (int64_t t : tools) st.bodies.erase(t);
     if (K->isEmpty(acc)) {
@@ -1765,6 +1771,7 @@ class Builder {
       if (!r) return fail(out, err);
       int64_t dst = copy ? in.id : id;
       st.bodies[dst] = r;
+      if (st.supports.count(id)) st.supports.insert(dst);
       out.bodies.push_back(dst);
     }
   }
@@ -1801,6 +1808,7 @@ class Builder {
     for (size_t k = 0; k < pieces.size(); ++k) {
       int64_t id = pieceId(bid, in.id, k);
       st.bodies[id] = pieces[k];
+      if (st.supports.count(bid)) st.supports.insert(id);
       out.bodies.push_back(id);
     }
   }
@@ -2050,6 +2058,7 @@ class Builder {
                        : k <= 1000 ? (int64_t(1) << 40) + in.id * 1024 + k
                                    : (int64_t(1) << 41) + in.id * 4096 + k;
           res[id] = c;
+          if (st.supports.count(b)) st.supports.insert(id);
         }
       }
       if (op == "join") {
@@ -2078,6 +2087,15 @@ std::string faceInfoJson(const geom::FaceInfo& fi) {
             {"area", fi.area}};
   if (fi.planar) j["normal"] = {fi.normal[0], fi.normal[1], fi.normal[2]};
   return j.dump();
+}
+
+// The same shape and body id may be a support in one state and not in another:
+// a published mesh is never changed, only replaced by a copy.
+void markSupport(std::shared_ptr<const BodyMesh>& m, bool support) {
+  if (!m || ((m->flags & BS_BODY_SUPPORT) != 0) == support) return;
+  auto c = std::make_shared<BodyMesh>(*m);
+  c->flags ^= BS_BODY_SUPPORT;
+  m = c;
 }
 
 }  // namespace
@@ -2233,6 +2251,14 @@ void Document::recompute() {
       cache_->byFeature = std::move(got.byFeature);
       cache_->meshes = std::move(got.meshes);
       seeded = true;
+      if (got.noSupports) {
+        std::set<int64_t> cuts;
+        for (auto& f : plan)
+          if (f.type == "shadow_cut") cuts.insert(f.id);
+        for (auto& [fid, e] : cache_->byFeature)
+          for (auto& [bid, sh] : e.after.bodies)
+            if (cuts.count(bodyOwnerFeature(bid))) e.after.supports.insert(bid);
+      }
       // The file may come from an older kernel: try again what failed there,
       // and everything after it.
       bool retry = false;
@@ -2408,6 +2434,7 @@ void Document::recompute() {
         auto m = buildBodyMesh(K, shape, bid);
         meshes[mk] = ComputeCache::MeshEntry{shape, m};
       }
+      markSupport(meshes[mk].mesh, st.supports.count(bid) > 0);
       sc->bodies.push_back(meshes[mk].mesh);
     }
     cache_->meshes = std::move(meshes);
@@ -2783,7 +2810,12 @@ void Document::seedFromFile(std::unique_ptr<SeedFile> seed) {
   if (!seed->meshes.empty()) {
     std::lock_guard<std::mutex> l(sceneMu_);
     auto sc = std::make_shared<Scene>(*baseScene_);
-    for (auto& m : seed->meshes) sc->bodies.push_back(m.mesh);
+    for (auto& m : seed->meshes) {
+      // Files saved before 0.36 do not mark supports.
+      const Feature* f = feature(bodyOwnerFeature(m.mesh->bodyId));
+      if (f && f->type == "shadow_cut") m.mesh->flags |= BS_BODY_SUPPORT;
+      sc->bodies.push_back(m.mesh);
+    }
     baseScene_ = sc;
     paintNow_ = resolvedPaint(*baseScene_, paintPoints_);
     publishSceneLocked();
@@ -2920,7 +2952,8 @@ bool cacheToBsk(geom::Kernel* K, const PublishedStates& pub, std::string* states
                      {"planes", planes},
                      {"sketch_frames", sf},
                      {"axes", axes},
-                     {"points", pts}});
+                     {"points", pts},
+                     {"supports", e.after.supports}});
   }
   if (shapes.empty()) return false;
   if (!K->writeBrep(shapes, brep)) return false;
@@ -2992,6 +3025,8 @@ bool cacheFromBsk(geom::Kernel* K, const std::string& statesJson, const std::str
       for (auto& [k, v] : f.at("sketch_frames").items()) e.after.sketchFrames[std::stoll(k)] = frameF(v);
       for (auto& [k, v] : f.at("axes").items()) e.after.axes[std::stoll(k)] = v.get<std::array<double, 6>>();
       for (auto& [k, v] : f.at("points").items()) e.after.points[std::stoll(k)] = v.get<std::array<double, 3>>();
+      if (f.contains("supports")) e.after.supports = f["supports"].get<std::set<int64_t>>();
+      else cc->noSupports = true;
       (*out)[f.at("id").get<int64_t>()] = std::move(e);
     }
     cc->meshes.clear();
@@ -3110,10 +3145,11 @@ Status Document::sceneBefore(int64_t fid, std::shared_ptr<const Scene>* out) {
       auto it = pub->meshes.find({shape.get(), bid});
       if (it != pub->meshes.end()) {
         sc->bodies.push_back(it->second.mesh);
-        continue;
+      } else {
+        if (!kl.owns_lock()) kl.lock();
+        sc->bodies.push_back(buildBodyMesh(K, shape, bid));
       }
-      if (!kl.owns_lock()) kl.lock();
-      sc->bodies.push_back(buildBodyMesh(K, shape, bid));
+      markSupport(sc->bodies.back(), st.supports.count(bid) > 0);
     }
   }
   {

@@ -38,7 +38,7 @@ extern "C" {
 /* ------------------------------------------------------------------ */
 
 #define BS_API_VERSION_MAJOR 0
-#define BS_API_VERSION_MINOR 35
+#define BS_API_VERSION_MINOR 36
 #define BS_API_VERSION_PATCH 0
 /* major*10000 + minor*100 + patch */
 BS_API int32_t bs_api_version(void);
@@ -710,6 +710,7 @@ BS_API uint64_t bs_scene_version(bs_scene* scene);
 #define BS_BODY_PREVIEW_CUT 4u  /* preview of a cut: draw red translucent */
 #define BS_BODY_COARSE 8u       /* coarse tessellation, fine one is coming */
 #define BS_BODY_ERROR 16u
+#define BS_BODY_SUPPORT 32u     /* break-away print supports: draw translucent; cast no shadow, exported as usual */
 
 typedef struct bs_body_mesh {
   int64_t body_id;
@@ -854,7 +855,7 @@ BS_API int32_t bs_gpu_mesh_set_colors(int32_t mesh, const uint32_t* tri_rgba);
 typedef struct bs_gpu_draw {
   int32_t mesh;
   int32_t id_base;     /* id buffer value = id_base + triangle index */
-  uint32_t color_rgba; /* 0xRRGGBBAA */
+  uint32_t color_rgba; /* 0xRRGGBBAA; AA < 255: translucent, over the opaque ones, body colour even with flat_fill */
 } bs_gpu_draw;
 
 typedef struct bs_gpu_view {

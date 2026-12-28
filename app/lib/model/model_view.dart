@@ -202,6 +202,13 @@ class Camera {
 // Выбор граней и рёбер
 // ---------------------------------------------------------------------------
 
+/// Тело модели, которое закрывает то, что за ним: не
+/// предпросмотр и не поддержка печати.
+bool _isSolid(BodyMesh b) =>
+    b.flags &
+        (BodyFlags.preview | BodyFlags.previewCut | BodyFlags.support) ==
+    0;
+
 /// Что лежит под точкой экрана: ближайшее видимое ребро в радиусе [radius],
 /// иначе передняя грань. Тела предпросмотра не выбираются.
 ModelPick? hitTestScene(
@@ -216,6 +223,8 @@ ModelPick? hitTestScene(
   final center = size.center(Offset.zero);
   // передняя грань под точкой
   var bestDepth = -double.infinity;
+  // то же без поддержек печати: рёбра за ними видны, значит, и выбираются
+  var solidDepth = -double.infinity;
   int? faceBody, faceTri;
   for (var bi = 0; bi < scene.bodies.length; bi++) {
     final b = scene.bodies[bi];
@@ -250,6 +259,7 @@ ModelPick? hitTestScene(
       final w2 = 1 - w0 - w1;
       if (w0 < 0 || w1 < 0 || w2 < 0) continue;
       final z = w0 * xs[i0 + 2] + w1 * xs[i1 + 2] + w2 * xs[i2 + 2];
+      if (z > solidDepth && b.flags & BodyFlags.support == 0) solidDepth = z;
       if (z > bestDepth) {
         bestDepth = z;
         faceBody = bi;
@@ -265,7 +275,7 @@ ModelPick? hitTestScene(
     ModelPick? best;
     for (var bi = 0; bi < scene.bodies.length; bi++) {
       final b = scene.bodies[bi];
-      if (b.flags & (BodyFlags.preview | BodyFlags.previewCut) != 0) continue;
+      if (!_isSolid(b)) continue;
       final e = b.edgePositions;
       for (var s = 0; s * 6 + 5 < e.length; s++) {
         final (ax, ay, az) = cam.project(
@@ -289,7 +299,7 @@ ModelPick? hitTestScene(
         final dist = math.sqrt(px * px + py * py);
         if (dist >= bestDist) continue;
         final z = az + (bz - az) * u;
-        if (faceBody != null && z < bestDepth - tol) continue; // скрыто гранью
+        if (z < solidDepth - tol) continue; // скрыто гранью
         final edge = s < b.segEdge.length ? b.segEdge[s] : -1;
         if (edge < 0) continue;
         bestDist = dist;
@@ -518,7 +528,7 @@ class ModelViewState extends State<ModelView> {
     (List<double>, Offset)? vert, edge;
     var vd = 14.0, ed = 9.0;
     for (final b in sc.bodies) {
-      if (b.flags & (BodyFlags.preview | BodyFlags.previewCut) != 0) continue;
+      if (!_isSolid(b)) continue;
       final e = b.edgePositions;
       for (var i = 0; i + 5 < e.length; i += 6) {
         final pa = _cam.project(e[i], e[i + 1], e[i + 2], c);
@@ -1504,8 +1514,12 @@ class ScenePainter extends CustomPainter {
         Paint()..filterQuality = FilterQuality.medium,
       );
     }
-    for (final b in s.bodies) {
-      // непрозрачные тела — из z-буфера; предпросмотр (полупрозрачный) — поверх
+    bool support(BodyMesh b) => b.flags & BodyFlags.support != 0;
+    for (final b in [
+      ...s.bodies.where((b) => !support(b)),
+      ...s.bodies.where(support),
+    ]) {
+      // модель — из z-буфера; предпросмотр (полупрозрачный) — поверх
       if (f != null &&
           b.flags & (BodyFlags.preview | BodyFlags.previewCut) == 0)
         continue;
@@ -1567,7 +1581,7 @@ class ScenePainter extends CustomPainter {
     final zb = coarse ? null : _DepthBuffer.of(s, camera, center, size, view);
     if (!coarse && edges) {
       for (final b in s.bodies) {
-        _paintEdges(canvas, center, b, zb!, view);
+        if (!support(b)) _paintEdges(canvas, center, b, zb!, view);
       }
     }
     _paintImages(canvas, center, s, front: true);
@@ -2048,7 +2062,11 @@ class ScenePainter extends CustomPainter {
         : preview
         ? const Color(0xFF9FD3FF)
         : Color(((b.colorRgba & 0xFF) << 24) | (b.colorRgba >> 8));
-    final alpha = preview ? 0.55 : 1.0;
+    final alpha = preview
+        ? 0.55
+        : b.flags & BodyFlags.support != 0
+        ? kSupportAlpha
+        : 1.0;
     final paint = preview ? null : b.triColor;
     final wholeBody =
         !preview &&
@@ -2147,7 +2165,7 @@ class ScenePainter extends CustomPainter {
           selFaces.contains(b.triFace[t])) {
         final s = BlueprintColors.selected;
         col = Color.fromARGB(
-          255,
+          (255 * alpha).round(),
           (s.r * 255 * lit).round().clamp(0, 255),
           (s.g * 255 * lit).round().clamp(0, 255),
           (s.b * 255 * lit).round().clamp(0, 255),
@@ -3195,7 +3213,7 @@ class _DepthBuffer {
   ) {
     var total = 0;
     for (final b in s.bodies) {
-      if (b.flags & (BodyFlags.preview | BodyFlags.previewCut) != 0) continue;
+      if (!_isSolid(b)) continue;
       total += b.nTriangles;
     }
     final g = GpuView.instance;
@@ -3211,7 +3229,7 @@ class _DepthBuffer {
     );
     var base = 0;
     for (final b in s.bodies) {
-      if (b.flags & (BodyFlags.preview | BodyFlags.previewCut) != 0) continue;
+      if (!_isSolid(b)) continue;
       zb._base[b] = base;
       final n = b.positions.length ~/ 3;
       final xs = Float32List(n * 3);
@@ -3268,7 +3286,7 @@ class _DepthBuffer {
     );
     var base = 0;
     for (final b in s.bodies) {
-      if (b.flags & (BodyFlags.preview | BodyFlags.previewCut) != 0) continue;
+      if (!_isSolid(b)) continue;
       zb._base[b] = base;
       base += b.nTriangles;
     }
@@ -3771,7 +3789,7 @@ Uint8List? gpuRasterFaces(FaceKey k) {
   );
 }
 
-/// Растеризация непрозрачных тел сцены в RGBA (w×h = size·res).
+/// Растеризация тел сцены (поддержки — полупрозрачные) в RGBA (w×h = size·res).
 Uint8List rasterFaces(FaceKey k) {
   final w = math.max(1, (k.size.width * k.res).round());
   final h = math.max(1, (k.size.height * k.res).round());
@@ -3780,8 +3798,17 @@ Uint8List rasterFaces(FaceKey k) {
   final center = k.size.center(Offset.zero);
   final view = _viewDir(k.camera);
   final res = k.res;
-  for (final b in k.scene.bodies) {
+  // поддержки печати: ближний слой перед моделью, смешивается в конце
+  Uint32List? veil;
+  Float32List? veilDepth;
+  for (final b in [
+    ...k.scene.bodies.where(_isSolid),
+    ...k.scene.bodies.where((b) => b.flags & BodyFlags.support != 0),
+  ]) {
     if (b.flags & (BodyFlags.preview | BodyFlags.previewCut) != 0) continue;
+    final support = b.flags & BodyFlags.support != 0;
+    final toDepth = support ? veilDepth ??= Float32List.fromList(depth) : depth;
+    final toColor = support ? veil ??= Uint32List(w * h) : color;
     final n = b.positions.length ~/ 3;
     final xs = Float64List(n), ys = Float64List(n), zs = Float64List(n);
     for (var i = 0; i < n; i++) {
@@ -3795,7 +3822,12 @@ Uint8List rasterFaces(FaceKey k) {
       ys[i] = y * res;
       zs[i] = z;
     }
-    final cols = _triangleColors(b, view, k.picks, k.drawingFill);
+    final cols = _triangleColors(
+      b,
+      view,
+      k.picks,
+      support ? null : k.drawingFill,
+    );
     for (var t = 0; t < b.nTriangles; t++) {
       var i0 = b.indices[t * 3],
           i1 = b.indices[t * 3 + 1],
@@ -3841,13 +3873,26 @@ Uint8List rasterFaces(FaceKey k) {
         ) {
           if (w0 < eps || w1 < eps || w2 < eps) continue;
           final d = w0 * z0 + w1 * z1 + w2 * z2;
-          if (d > depth[idx]) {
-            depth[idx] = d;
-            color[idx] = col;
+          if (d > toDepth[idx]) {
+            toDepth[idx] = d;
+            toColor[idx] = col;
           }
         }
       }
     }
   }
-  return color.buffer.asUint8List();
+  final out = color.buffer.asUint8List();
+  if (veil != null) {
+    final over = veil.buffer.asUint8List();
+    for (var i = 0; i < out.length; i += 4) {
+      if (over[i + 3] == 0) continue;
+      // цвета с умноженной непрозрачностью, как у видеокарты
+      for (var c = 0; c < 4; c++) {
+        out[i + c] =
+            (over[i + c] * kSupportAlpha + out[i + c] * (1 - kSupportAlpha))
+                .round();
+      }
+    }
+  }
+  return out;
 }

@@ -100,6 +100,13 @@ class Tracer {
   std::vector<Material> mats_;
   struct Origin { int32_t body, face; };
   std::vector<Origin> origin_;       // scene body and face, -1 for light parts
+  // Break-away supports: seen through, never in the way of light.
+  struct Veil {
+    Bvh bvh;
+    std::vector<float> normals;
+    std::vector<uint32_t> color;
+    std::vector<Origin> origin;
+  } veil_;
   std::vector<const Light*> lights_;
   std::vector<std::vector<Emit>> emit_;
   std::vector<Beam> beam_;

@@ -5,6 +5,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -70,6 +71,7 @@ struct ModelState {
   std::map<int64_t, Frame> sketchFrames;    // sketch feature id -> frame
   std::map<int64_t, std::array<double, 6>> axes;   // axis feature id -> origin, direction
   std::map<int64_t, std::array<double, 3>> points; // point feature id -> position
+  std::set<int64_t> supports;               // break-away supports (may hold ids of bodies already gone)
 };
 
 // Light sources before a feature: feature id -> resolved light. Kept apart from
@@ -95,6 +97,7 @@ struct ComputeCache {
     FeatureOut out;
   };
   std::map<int64_t, Entry> byFeature;
+  bool noSupports = false;  // read from a file that does not say which bodies are supports
   std::shared_ptr<const std::vector<FIn>> lastPlan;  // sketches for previews
   struct MeshEntry {
     geom::ShapeP shape;  // keeps the key pointer alive
