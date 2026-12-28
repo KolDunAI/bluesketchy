@@ -328,3 +328,40 @@ TEST_CASE("tracer: lit view, shadow, cancelling") {
   CHECK(done.n == 3);
   bs_doc_close(d);
 }
+
+TEST_CASE("tracer: light let out by a lampshade is not lost") {
+  if (!bs_has_3d()) return;
+  // A lamp 100 mm over the table and a plate close under it: the hot middle is
+  // shut off, only the weak light far away gets past.
+  auto table = [](bool shade) {
+    bs_doc* d = bs_doc_new(nullptr);
+    if (shade) {
+      int64_t pl = add(d, "plane", {{"refs", {"origin/xy"}}, {"offset", "92 mm"}});
+      box(d, 0, 0, ("feature:" + std::to_string(pl)).c_str(), "20 mm", "20 mm", "1 mm");
+    }
+    json p = pointLight();
+    p["color"] = "#FFFFFF";
+    p["screen_size"] = "400 mm";
+    add(d, "light", p);
+    settle(d);
+    bs_scene* sc = bs_scene_acquire(d);
+    bs_light_tracer* t = bs_light_tracer_new(sc);
+    bs_scene_release(sc);
+    bs_gpu_view v{};
+    const float m[12] = {0.5, 0, 0, 100, 0, -0.5, 0, 100, 0, 0, 1, 0};
+    std::copy(m, m + 12, v.m);
+    v.width = v.height = 200;
+    std::atomic<int> done{0};
+    std::vector<uint8_t> a(200 * 200 * 4);
+    auto cb = [](void* u, int64_t, int32_t st) { *(std::atomic<int>*)u = st == BS_OK ? 1 : -1; };
+    REQUIRE(bs_light_tracer_start(t, &v, 200, 200, 0, a.data(), cb, &done, 0) == BS_OK);
+    for (int i = 0; i < 4000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    REQUIRE(done == 1);
+    bs_light_tracer_free(t);
+    bs_doc_close(d);
+    return (int)a[(100 * 200 + 185) * 4];  // 170 mm from the middle
+  };
+  int bare = table(false), shaded = table(true);
+  MESSAGE(bare << " -> " << shaded);
+  CHECK(shaded > bare + 30);
+}

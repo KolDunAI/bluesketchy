@@ -389,13 +389,38 @@ void Tracer::prepare() {
     }
   }
   screens(0);
-  // Automatic exposure: the brightest twentieth of the screens is white.
-  std::vector<float> all;
-  for (auto& s : screens_) all.insert(all.end(), s.maps[0]->open.begin(), s.maps[0]->open.end());
-  if (!all.empty()) {
-    size_t k = all.size() * 95 / 100;
-    std::nth_element(all.begin(), all.begin() + k, all.end());
-    white_ = all[k];
+  // Automatic exposure: white is the brightest twentieth of the screens, as
+  // lit without the model. A lampshade lets much less out, and its picture
+  // would be almost black, so there white comes down to the light that really
+  // arrives beside the model: the hot spot under the lamp would hide the rest.
+  std::vector<float> open, lit;
+  for (auto& s : screens_) {
+    const ShadowMap& m = *s.maps[0];
+    open.insert(open.end(), m.open.begin(), m.open.end());
+    double a[2] = {1e300, 1e300}, b[2] = {-1e300, -1e300};
+    for (size_t i = 0; i + 2 < occ_.pos.size(); i += 3) {
+      V3 d = V3(&occ_.pos[i]) - V3(s.f.o);
+      double q[2] = {dot(d, V3(s.f.x)), dot(d, V3(s.f.y))};
+      for (int c = 0; c < 2; ++c) a[c] = std::min(a[c], q[c]), b[c] = std::max(b[c], q[c]);
+    }
+    for (int y = 0; y < m.h; ++y)
+      for (int x = 0; x < m.w; ++x) {
+        double u = m.rect[0] + (x + 0.5) * (m.rect[2] - m.rect[0]) / m.w;
+        double v = m.rect[1] + (y + 0.5) * (m.rect[3] - m.rect[1]) / m.h;
+        size_t i = (size_t)y * m.w + x;
+        if (u > a[0] && u < b[0] && v > a[1] && v < b[1]) continue;
+        if (m.lux[i] > 0.05f * m.open[i]) lit.push_back(m.lux[i]);
+      }
+  }
+  auto bright = [](std::vector<float>& v) {
+    size_t k = v.size() * 95 / 100;
+    std::nth_element(v.begin(), v.begin() + k, v.end());
+    return v[k];
+  };
+  if (!open.empty()) {
+    white_ = bright(open);
+    // At most 5 times brighter: chinks in a closed lamp must not look like light.
+    if (!lit.empty()) white_ = std::clamp((double)bright(lit), white_ / 5, white_);
   }
   if (!(white_ > 0)) white_ = 1;
 }
