@@ -141,7 +141,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
           _Row(
             icon: Icons.view_in_ar_outlined,
             title: byId[b.bodyId]?.name ?? 'Тело ${b.bodyId}',
-            subtitle: '${b.nFaces} граней',
+            subtitle: b.flags & BodyFlags.support != 0 ? 'поддержки печати' : '${b.nFaces} граней',
             error: b.flags & BodyFlags.error != 0,
             dim: c.isHidden(b.bodyId),
             c: byId[b.bodyId] == null ? null : c,

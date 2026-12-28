@@ -1089,7 +1089,14 @@ class BodyFlags {
   static const previewCut = 4;
   static const coarse = 8;
   static const error = 16;
+
+  /// Поддержка печати, которую отломают: видна насквозь, тени не даёт,
+  /// выгружается как обычное тело.
+  static const support = 32;
 }
+
+/// Непрозрачность поддержек печати в 3D (в ядре та же: `kVeil`).
+const kSupportAlpha = 0.35;
 
 /// bs_body_mesh — представления поверх памяти ядра (в FFI — asTypedList).
 class BodyMesh {

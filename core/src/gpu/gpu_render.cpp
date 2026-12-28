@@ -71,6 +71,7 @@ constexpr GLenum GL_LESS = 0x0201;
 constexpr GLenum GL_LEQUAL = 0x0203;
 constexpr GLenum GL_GREATER = 0x0204;
 constexpr GLenum GL_BYTE = 0x1400;
+constexpr GLenum GL_ZERO = 0;
 constexpr GLenum GL_ONE = 1;
 constexpr GLenum GL_SRC_ALPHA = 0x0302;
 constexpr GLenum GL_ONE_MINUS_SRC_ALPHA = 0x0303;
@@ -221,7 +222,7 @@ void main() {
     } else if (u_flat > 0.5) {
       lit = 1.0;
     }
-    v_col = vec4(c.rgb * lit, 1.0);
+    v_col = vec4(c.rgb * lit, u_color.a);
   }
 }
 )";
@@ -794,7 +795,8 @@ class Renderer {
     if (nl < 0 || (nl > 0 && !lines)) return BS_ERR_INVALID_ARG;
     if (color && cw > 0 && ch > 0) {
       if (cw <= 0 || ch <= 0 || cw > maxSize_ || ch > maxSize_) return BS_ERR_INVALID_ARG;
-      if (!pass(v, draws, n, cw, ch, v.width, v.height, false, color_)) return BS_ERR_INTERNAL;
+      if (!pass(v, draws, n, cw, ch, v.width, v.height, false, color_, nl > 0))
+        return BS_ERR_INTERNAL;
       if (nl > 0) linePass(v, lines, nl, bias, v.width, v.height);
       gl_.ReadPixels(0, 0, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, color);
     }
@@ -1048,8 +1050,10 @@ class Renderer {
     out[3] = (c & 0xFF) / 255.f;
   }
 
+  // Translucent draws come last, only their nearest layer shows. keepDepth:
+  // leave the depth of the opaque ones alone, for the lines.
   bool pass(const bs_gpu_view& v, const bs_gpu_draw* draws, int32_t n, int w, int h, float extX,
-            float extY, bool idMode, Target& t) {
+            float extY, bool idMode, Target& t, bool keepDepth = false) {
     if (!ensureTarget(t, w, h)) return false;
     gl_.Viewport(0, 0, w, h);
     gl_.Disable(GL_DITHER);  // dithering would corrupt triangle ids
@@ -1080,9 +1084,43 @@ class Renderer {
     gl_.EnableVertexAttribArray(1);
     gl_.EnableVertexAttribArray(2);
     gl_.EnableVertexAttribArray(3);
+    auto clear = [&](const bs_gpu_draw& d) { return !idMode && (d.color_rgba & 0xFF) < 0xFF; };
+    bool veil = false;
+    for (int32_t i = 0; i < n; i++) veil = veil || clear(draws[i]);
+    drawMeshes(draws, n, [&](const bs_gpu_draw& d) { return !clear(d); });
+    if (veil) {
+      gl_.Uniform1f(uFlat_, 0.f);
+      gl_.Enable(GL_BLEND);
+      // depth only, then the colour of what is left in front
+      gl_.BlendFuncSeparate(GL_ZERO, GL_ONE, GL_ZERO, GL_ONE);
+      drawMeshes(draws, n, clear);
+      gl_.DepthMask(0);
+      gl_.DepthFunc(GL_LEQUAL);
+      gl_.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      drawMeshes(draws, n, clear);
+      gl_.DepthMask(1);
+      gl_.DepthFunc(GL_LESS);
+      if (keepDepth) {
+        gl_.Clear(GL_DEPTH_BUFFER_BIT);
+        gl_.BlendFuncSeparate(GL_ZERO, GL_ONE, GL_ZERO, GL_ONE);
+        drawMeshes(draws, n, [&](const bs_gpu_draw& d) { return !clear(d); });
+      }
+      gl_.Disable(GL_BLEND);
+    }
+    gl_.DisableVertexAttribArray(0);
+    gl_.DisableVertexAttribArray(1);
+    gl_.DisableVertexAttribArray(2);
+    gl_.DisableVertexAttribArray(3);
+    gl_.BindBuffer(GL_ARRAY_BUFFER, 0);
+    return true;
+  }
+
+  template <class F>
+  void drawMeshes(const bs_gpu_draw* draws, int32_t n, F&& want) {
+    float c[4];
     for (int32_t i = 0; i < n; i++) {
       auto it = meshes_.find(draws[i].mesh);
-      if (it == meshes_.end()) continue;
+      if (it == meshes_.end() || !want(draws[i])) continue;
       const Mesh& m = it->second;
       rgba(draws[i].color_rgba, c);
       gl_.Uniform4f(uColor_, c[0], c[1], c[2], c[3]);
@@ -1098,12 +1136,6 @@ class Renderer {
       gl_.VertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, 4, reinterpret_cast<const void*>(0));
       gl_.DrawArrays(GL_TRIANGLES, 0, m.nTris * 3);
     }
-    gl_.DisableVertexAttribArray(0);
-    gl_.DisableVertexAttribArray(1);
-    gl_.DisableVertexAttribArray(2);
-    gl_.DisableVertexAttribArray(3);
-    gl_.BindBuffer(GL_ARRAY_BUFFER, 0);
-    return true;
   }
 
   // Two triangles splitting a 40x20 view into a front-left and back-right

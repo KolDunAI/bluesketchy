@@ -2,8 +2,12 @@
 // with the independent shadow calculation (bs_shadow_compute).
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -337,6 +341,68 @@ TEST_CASE("shadow cut: supports keep the gap, bars leave no overhang") {
       CHECK((*over)[0] - hi == doctest::Approx(0.2).epsilon(0.02));
     }
     CHECK(seen > 200);
+    CHECK((b.get(sup).flags & BS_BODY_SUPPORT) != 0);
+    CHECK((b.get(box).flags & BS_BODY_SUPPORT) == 0);
+  }
+  // They fill the window, but the light goes through as if they were gone.
+  Shade sh(d, light, 200);
+  int blocked = 0, seen = 0;
+  for (double y = -55; y <= 55; y += 5)
+    for (double x = 80; x <= 125; x += 5) ++seen, blocked += sh.dark(x, y);
+  CHECK(seen > 200);
+  CHECK(blocked == 0);
+  CHECK(sh.dark(100, 70));
+  // In the file for printing they are whole: both volumes are there.
+  {
+    double all = volume(Bodies(d).get(box)) + volume(Bodies(d).get(sup));
+    CHECK(volume(Bodies(d).get(sup)) > 10);
+    std::string path = "supports_test.stl";
+    int64_t job = 0;
+    static std::atomic<int> done;
+    done = 0;
+    bs_set_event_callback([](void*, int32_t e, int64_t, int64_t, int64_t) { if (e == BS_EV_JOB_DONE) done = 1; }, nullptr);
+    REQUIRE(bs_export_stl(d, path.c_str(), nullptr, 0, nullptr, &job) == BS_OK);
+    for (int i = 0; i < 4000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    bs_set_event_callback(nullptr, nullptr);
+    REQUIRE(done == 1);
+    std::ifstream in(path, std::ios::binary);
+    std::string stl((std::istreambuf_iterator<char>(in)), {});
+    in.close();
+    std::remove(path.c_str());
+    REQUIRE(stl.size() > 84);
+    uint32_t n;
+    std::memcpy(&n, stl.data() + 80, 4);
+    REQUIRE(stl.size() == 84 + 50 * (size_t)n);
+    double v = 0;
+    for (uint32_t t = 0; t < n; ++t) {
+      float p[9];
+      std::memcpy(p, stl.data() + 84 + 50 * (size_t)t + 12, 36);
+      v += (p[0] * (p[4] * p[8] - p[5] * p[7]) - p[1] * (p[3] * p[8] - p[5] * p[6]) + p[2] * (p[3] * p[7] - p[4] * p[6])) / 6;
+    }
+    CHECK(v == doctest::Approx(all).epsilon(1e-3));
+  }
+  // The mark is kept in the file and passes to copies, not to what they are joined with.
+  {
+    int64_t copy = add(d, "move_body", {{"bodies", {body(sup)}}, {"copy", true}, {"translate", {"0 mm", "0 mm", "100 mm"}}});
+    CHECK(feature(d, copy)["status"] == "ok");
+    CHECK((Bodies(d).get(copy).flags & BS_BODY_SUPPORT) != 0);
+    uint8_t* buf;
+    size_t n;
+    REQUIRE(bs_doc_save_buffer(d, &buf, &n) == BS_OK);
+    bs_doc* e = nullptr;
+    REQUIRE(bs_doc_open_buffer(buf, n, &e, nullptr) == BS_OK);
+    bs_free(buf);
+    settle(e);
+    CHECK((Bodies(e).get(sup).flags & BS_BODY_SUPPORT) != 0);
+    CHECK((Bodies(e).get(copy).flags & BS_BODY_SUPPORT) != 0);
+    CHECK((Bodies(e).get(box).flags & BS_BODY_SUPPORT) == 0);
+    bs_doc_close(e);
+    int64_t one = add(d, "boolean", {{"target", {body(sup)}}, {"tools", {body(box)}}, {"operation", "join"}});
+    CHECK(feature(d, one)["status"] == "ok");
+    CHECK((Bodies(d).get(sup).flags & BS_BODY_SUPPORT) == 0);
+    REQUIRE(bs_doc_undo(d) == BS_OK);
+    REQUIRE(bs_doc_undo(d) == BS_OK);
+    settle(d);
   }
   // Undo removes both the cut and its supports; hiding the feature hides the supports.
   REQUIRE(bs_feature_set_visible(d, cut, 0) == BS_OK);

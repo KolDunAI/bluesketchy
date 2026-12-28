@@ -162,6 +162,7 @@ class ModelTools {
         return {
           'body': s.bodyRef(i),
           if (b.flags & BodyFlags.visible == 0) 'hidden': true,
+          if (b.flags & BodyFlags.support != 0) 'print_support': true,
           'size_xyz': _rl([for (var k = 0; k < 3; k++) b.bboxMax[k] - b.bboxMin[k]]),
           'bbox_min': _rl(b.bboxMin),
           'bbox_max': _rl(b.bboxMax),
