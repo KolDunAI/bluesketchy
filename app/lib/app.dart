@@ -327,7 +327,7 @@ class _AppShellState extends State<AppShell>
   @override
   Map<String, Object?>? currentProject() {
     final e = _editor;
-    return e == null ? null : {'name': e.doc.name, 'path': e.path};
+    return e == null ? null : {'name': e.doc.name, 'path': projectKeyOf(e.path)};
   }
 
   @override
@@ -337,20 +337,25 @@ class _AppShellState extends State<AppShell>
       for (final e in widget.library.entries)
         {
           'name': e.info.name,
-          'path': e.path,
+          'path': projectKeyOf(e.path),
           'modified': e.info.modified.toIso8601String().substring(0, 16),
           'has_3d': e.info.has3d,
         },
     ];
   }
 
-  /// Проект библиотеки по пути или имени; null — такого нет.
+  /// Проект библиотеки по пути (в любом написании) или имени; null — такого нет.
   Future<ProjectEntry?> _find(String nameOrPath) async {
     await widget.library.refresh();
     final all = widget.library.entries;
     var hits = all.where((e) => e.path == nameOrPath).toList();
     if (hits.isEmpty) {
       hits = all.where((e) => e.info.name == nameOrPath).toList();
+    }
+    // путь записан иначе, чем в списке: без этого open_project принял бы
+    // проект за чужой файл и сделал его копию
+    if (hits.isEmpty && nameOrPath.contains(RegExp(r'[\\/]'))) {
+      hits = all.where((e) => sameProjectFile(e.path, nameOrPath)).toList();
     }
     if (hits.length > 1) {
       throw StateError(
@@ -373,9 +378,7 @@ class _AppShellState extends State<AppShell>
     final hit = await _find(nameOrPath);
     if (hit != null) {
       final open = _editor;
-      if (open != null && projectKeyOf(open.path) == projectKeyOf(hit.path)) {
-        return;
-      }
+      if (open != null && sameProjectFile(open.path, hit.path)) return;
       final doc = await _read(hit.path);
       await _swapEditor(doc, hit.path);
       return;

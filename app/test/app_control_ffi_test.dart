@@ -134,6 +134,17 @@ void main() {
     await call('open_project', {'project': 'Снаружи'});
     expect('${await call('describe_model')}', contains('ok'));
     await call('close_project');
+    // тот же файл, записанный иначе, — это проект из списка, а не чужой файл
+    final path = '${((l['projects'] as List).first as Map)['path']}';
+    final cut = path.lastIndexOf(RegExp(r'[\\/]'));
+    final other = '${path.substring(0, cut)}/./${path.substring(cut + 1)}';
+    expect(((await call('open_project', {'project': other}))! as Map)['open'], containsPair('path', path));
+    // он уже открыт: ничего не происходит
+    final same = t.widget<EditorScreen>(find.byType(EditorScreen)).controller;
+    await call('open_project', {'project': other});
+    expect(t.widget<EditorScreen>(find.byType(EditorScreen)).controller, same);
+    await call('close_project');
+    expect(((await call('list_projects'))! as Map)['projects'], hasLength(2));
     debugPrint('$log');
     await t.pumpWidget(const SizedBox());
     await beat();
