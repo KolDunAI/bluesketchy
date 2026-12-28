@@ -9,6 +9,7 @@ import 'package:bluesketch/agent/agent_items.dart';
 import 'package:bluesketch/agent/chat_history.dart';
 import 'package:bluesketch/core/mock_core.dart';
 import 'package:bluesketch/editor/editor_screen.dart';
+import 'package:bluesketch/projects/project_library.dart';
 import 'package:bluesketch/state/app_settings.dart';
 import 'package:bluesketch/state/editor_controller.dart';
 import 'package:bluesketch/theme/app_theme.dart';
@@ -94,6 +95,15 @@ void main() {
     await a.detach(lamp);
     a.dispose();
     lamp.dispose();
+  });
+
+  test('один файл проекта узнаётся в любом написании пути', () {
+    const listed = r'C:\d\bluesketch/Projects\p1.bsk';
+    for (final p in [r'C:\d\bluesketch\Projects\p1.bsk', 'C:/d/bluesketch/Projects/p1.bsk', r'c:\D\bluesketch\projects\P1.bsk']) {
+      expect(sameProjectFile(listed, p, windows: true), isTrue, reason: p);
+    }
+    expect(sameProjectFile(listed, r'C:\d\bluesketch\Projects\p2.bsk', windows: true), isFalse);
+    expect(sameProjectFile('/d/a.bsk', '/d/A.bsk', windows: false), isFalse);
   });
 
   test('папка и ключ проекта не зависят от черты в пути и названия', () {

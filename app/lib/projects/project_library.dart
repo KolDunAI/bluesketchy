@@ -13,6 +13,21 @@ class ProjectEntry {
   final Uint8List? thumbnail;
 }
 
+/// Один ли это файл. На Windows `/` и `\` в пути равны, а регистр не важен;
+/// остальные написания (`.`, `..`, короткие имена, ссылки) сверяет система.
+bool sameProjectFile(String a, String b, {bool? windows}) {
+  if (a == b) return true;
+  if (windows ?? Platform.isWindows) {
+    String plain(String s) => s.replaceAll('/', r'\').toLowerCase();
+    if (plain(a) == plain(b)) return true;
+  }
+  try {
+    return File(a).existsSync() && File(b).existsSync() && FileSystemEntity.identicalSync(a, b);
+  } on FileSystemException {
+    return false;
+  }
+}
+
 /// Библиотека проектов: файлы .bsk во внутренней папке приложения.
 /// Список читает bs_file_peek_json без открытия документа.
 class ProjectLibrary extends ChangeNotifier {
