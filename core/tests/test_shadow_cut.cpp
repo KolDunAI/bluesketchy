@@ -397,3 +397,57 @@ TEST_CASE("shadow cut: curved areas, picture regions with holes, file round trip
   CHECK(f["message"].get<std::string>().find("внутри материала") != std::string::npos);
   bs_doc_close(d);
 }
+
+// A traced photo: hundreds of curves and loose pieces. With curved cut walls
+// this took gigabytes, and Android killed the app when the project was opened.
+TEST_CASE("shadow cut: a drawing with many curves gets flat walls and bridges") {
+  if (!bs_has_3d()) return;
+  bs_doc* d = bs_doc_new(nullptr);
+  int64_t box = lampBox(d), light = lamp(d);
+  int64_t sk = add(d, "sketch", {{"plane", "origin/xy"}});
+  bs_sketch* s;
+  REQUIRE(bs_sketch_open(d, sk, &s) == BS_OK);
+  int64_t id;
+  REQUIRE(bs_sk_add_circle(s, 0, 0, 140, &id) == BS_OK);
+  int holes = 0;
+  for (int i = -8; i <= 8; ++i)
+    for (int j = -8; j <= 8; ++j) {
+      double x = 17 * i, y = 17 * j, r = std::hypot(x, y);
+      if (r < 78 || r > 130) continue;
+      REQUIRE(bs_sk_add_circle(s, x, y, 4, &id) == BS_OK);
+      ++holes;
+    }
+  REQUIRE(holes > 64);
+  const Poly islands{{160, 0}, {-160, 0}, {0, 160}};
+  for (auto& c : islands) REQUIRE(bs_sk_add_circle(s, c[0], c[1], 7, &id) == BS_OK);
+  REQUIRE(bs_sketch_close(s, 1) == BS_OK);
+  json refs = json::array(), pr = profiles(d, sk);
+  refs.push_back(regionOf(pr, M_PI * (140 * 140 - 16 * holes)));
+  for (auto& r : pr)
+    if (std::abs(r["area"].get<double>() - M_PI * 49) < 0.5) refs.push_back(r["id"]);
+  REQUIRE(refs.size() == 4);
+  int64_t cut = add(d, "shadow_cut", {{"bodies", {body(box)}}, {"light", feat(light)}, {"profiles", refs}, {"overhangs", "none"}});
+  json f = feature(d, cut);
+  INFO(f.dump());
+  CHECK(f["status"] == "ok");
+  CHECK(f["message"].get<std::string>().find("перемычек для кусков: 3") != std::string::npos);
+  Shade sh(d, light, 200, 1601);
+  for (auto& c : islands) CHECK(sh.dark(c[0], c[1]));
+  CHECK(!sh.dark(102, 0));
+  CHECK(!sh.dark(102, 3.6));
+  CHECK(sh.dark(102, 4.6));
+  CHECK(sh.dark(93.5, 8.5));
+  CHECK(sh.dark(97, 97));
+  CHECK(!sh.dark(101, 101));
+  // Curved walls are what took the memory.
+  Bodies b(d);
+  REQUIRE(b.count() == 1);
+  int curved = 0;
+  for (int i = 0, n = b.get(box).n_faces; i < n; ++i) {
+    char* p;
+    REQUIRE(bs_scene_face_info_json(b.s, 0, i, &p) == BS_OK);
+    curved += !take(p).value("planar", false);
+  }
+  CHECK(curved == 0);
+  bs_doc_close(d);
+}
