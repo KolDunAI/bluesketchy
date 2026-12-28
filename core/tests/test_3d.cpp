@@ -3,6 +3,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -1700,6 +1703,133 @@ TEST_CASE("3d: fillet and chamfer keep going over neighbouring edges") {
   bs_doc_close(d);
 }
 
+// A leaning post grown into a thin ring: seams of one cylinder cut into pieces, a
+// sliver beside the edge, a slight bend of the edge, a ledge narrower than the radius.
+TEST_CASE("3d: fillet where a leaning post meets a ring") {
+  if (!bs_has_3d()) return;
+  bs_doc* d = bs_doc_new(nullptr);
+  auto circle = [&](double y, double r, double hole) {
+    int64_t sid, c;
+    REQUIRE(bs_feature_add(d, "sketch", R"({"plane":"origin/xy"})", &sid) == BS_OK);
+    bs_sketch* sk;
+    REQUIRE(bs_sketch_open(d, sid, &sk) == BS_OK);
+    REQUIRE(bs_sk_add_circle(sk, 0, y, r, &c) == BS_OK);
+    if (hole > 0) REQUIRE(bs_sk_add_circle(sk, 0, y, hole, &c) == BS_OK);
+    REQUIRE(bs_sketch_close(sk, 1) == BS_OK);
+    char* pj;
+    REQUIRE(bs_doc_sketch_profiles_json(d, sid, &pj) == BS_OK);
+    // With a hole: the region that has it, i.e. the one with the larger bounds.
+    std::string best;
+    for (auto& q : take(pj))
+      if (best.empty() || q["id"].get<std::string>().find('|') != std::string::npos) best = q["id"].get<std::string>();
+    return best;
+  };
+  std::string ring = circle(0, 27.5, 25), post = circle(28.1, 3.1, 0);
+  int64_t lean, line[3];
+  REQUIRE(bs_feature_add(d, "sketch", R"({"plane":"origin/yz"})", &lean) == BS_OK);
+  {
+    bs_sketch* sk;
+    REQUIRE(bs_sketch_open(d, lean, &sk) == BS_OK);
+    REQUIRE(bs_sk_add_line(sk, 28.1, 0, 28.1 + 8 * std::tan(10 * M_PI / 180), 8, line) == BS_OK);
+    REQUIRE(bs_sketch_close(sk, 1) == BS_OK);
+  }
+  auto extrude = [&](const std::string& prof, const char* dist, const char* op, bool leaning) {
+    int64_t id;
+    std::string p = R"({"profiles":[")" + prof + R"("],"distance":")" + dist + R"(","operation":")" + op + "\"";
+    if (leaning) p += R"(,"direction_ref":"sketch:)" + std::to_string(lean) + "/" + std::to_string(line[0]) + "\"";
+    REQUIRE(bs_feature_add(d, "extrude", (p + "}").c_str(), &id) == BS_OK);
+    json f = status(settle(d), id);
+    CHECK_MESSAGE(f["status"] == "ok", f.dump());
+  };
+  extrude(ring, "-0.8", "new", false);
+  extrude(ring, "4", "join", false);
+  extrude(post, "-0.8", "join", false);
+  extrude(post, "10", "join", true);
+
+  // From a fine STL: the display mesh is too coarse for a couple of mm3.
+  bs_set_event_callback(onEv, nullptr);
+  auto volume = [&]() {
+    std::string path = (std::filesystem::temp_directory_path() / "bs_test_leaning_post.stl").string();
+    bs_stl_options o{1, BS_STL_CUSTOM, 0.002, 0.05, 0, 0};
+    int64_t job;
+    gJobDone = 0;
+    REQUIRE(bs_export_stl(d, path.c_str(), nullptr, 0, &o, &job) == BS_OK);
+    for (int i = 0; i < 4000 && gJobDone == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    REQUIRE(gJobDone == 1);
+    REQUIRE(gJobStatus == BS_OK);
+    std::ifstream f(path, std::ios::binary);
+    std::string bin((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    f.close();
+    std::filesystem::remove(path);
+    double vol = 0;
+    for (size_t at = 84; at + 50 <= bin.size(); at += 50) {
+      float v[9];
+      std::memcpy(v, bin.data() + at + 12, sizeof v);
+      const float *a = v, *b = v + 3, *c = v + 6;
+      vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    }
+    return vol;
+  };
+  // The edges between post and ring: up the wall at x > 0, and on top of the ring.
+  std::set<std::string> wall, top;
+  {
+    SceneView sv(d);
+    auto m = sv.body(0);
+    const double tan10 = std::tan(10 * M_PI / 180);
+    std::map<std::string, std::array<int, 3>> seen;  // segments, on the wall edge, on the top edge
+    for (int i = 0; i < m.n_edge_segments; ++i) {
+      const float* v = m.edge_positions + 6 * i;
+      auto& n = seen[bs_scene_edge_ref(sv.s, 0, m.seg_edge[i])];
+      ++n[0];
+      bool onPost = true, onRing = true, flat = true;
+      for (const float* q : {v, v + 3}) {
+        onPost &= std::abs(std::hypot(q[0], q[1] - 28.1 - std::max(0.f, q[2]) * tan10) - 3.1) < 0.02;
+        onRing &= std::abs(std::hypot(q[0], q[1]) - 27.5) < 0.02;
+        flat &= std::abs(q[2] - 4) < 1e-3;
+      }
+      if (onPost && onRing && !flat && v[0] > 0 && std::abs(v[2] - v[5]) > 1e-3) ++n[1];
+      if (onPost && flat) ++n[2];
+    }
+    for (auto& [ref, n] : seen) {
+      if (n[1] == n[0]) wall.insert(ref);
+      if (n[2] == n[0]) top.insert(ref);
+    }
+  }
+  REQUIRE(wall.size() == 2);
+  REQUIRE(!top.empty());
+  double v0 = volume();
+  auto fillet = [&](const std::set<std::string>& edges, const char* r) {
+    int64_t id;
+    REQUIRE(bs_feature_add(d, "fillet", json{{"edges", edges}, {"radius", r}}.dump().c_str(), &id) == BS_OK);
+    json f = status(settle(d), id);
+    CHECK_MESSAGE(f["status"] == "ok", f.dump());
+    return id;
+  };
+  int64_t f1 = fillet(wall, "2");
+  double v1 = volume();
+  CHECK(v1 - v0 == doctest::Approx(2.83).epsilon(0.05));
+  // The ledge is 0.7 wide at its narrowest, the ball rests on its inner edge.
+  // This one also passes over the end of the first fillet.
+  int64_t f2 = fillet(top, "3");
+  double v2 = volume();
+  CHECK(v2 - v1 == doctest::Approx(8.92).epsilon(0.05));
+  // Alone.
+  REQUIRE(bs_feature_delete(d, f2) == BS_OK);
+  REQUIRE(bs_feature_delete(d, f1) == BS_OK);
+  settle(d);
+  CHECK(volume() == doctest::Approx(v0).epsilon(1e-6));  // the blend left the body before it alone
+  fillet(top, "1");
+  double v3 = volume();
+  CHECK(v3 - v0 == doctest::Approx(1.08).epsilon(0.05));
+  // A size that can't be: an honest error, the body stays.
+  int64_t big;
+  REQUIRE(bs_feature_add(d, "fillet", json{{"edges", wall}, {"radius", "200"}}.dump().c_str(), &big) == BS_OK);
+  CHECK(status(settle(d), big)["status"] == "error");
+  CHECK(volume() == doctest::Approx(v3).epsilon(1e-4));
+  bs_set_event_callback(nullptr, nullptr);
+  bs_doc_close(d);
+}
+
 namespace {
 std::vector<std::pair<std::string, std::string>> unzip(const uint8_t* d, size_t n) {
   std::vector<std::pair<std::string, std::string>> out;
@@ -2823,6 +2953,53 @@ TEST_CASE("3d 0.28: no seam or tangent edges in the mesh") {
       float z0 = m.edge_positions[i * 6 + 2], z1 = m.edge_positions[i * 6 + 5];
       CHECK(std::abs(z0 - z1) < 1e-4);
     }
+  }
+  bs_doc_close(d);
+}
+
+// A relief on the face of a plate with a spline outline: the quick volume of
+// such a body is off by 1e-4, and the right result was thrown away as broken.
+TEST_CASE("3d: join on the face of a plate with a spline outline") {
+  if (!bs_has_3d()) return;
+  bs_doc* d = bs_doc_new(nullptr);
+  int64_t sid;
+  REQUIRE(bs_feature_add(d, "sketch", R"({"plane":"origin/xz"})", &sid) == BS_OK);
+  bs_sketch* sk;
+  REQUIRE(bs_sketch_open(d, sid, &sk) == BS_OK);
+  const double half[] = {0, -18, 8, -17, 12, -10, 9, -3, 11, 4, 6, 9, 2, 8};
+  double other[14];
+  for (int i = 0; i < 7; ++i) {
+    other[2 * i] = -half[12 - 2 * i];
+    other[2 * i + 1] = half[13 - 2 * i];
+  }
+  char* oj;
+  REQUIRE(bs_sk_add_spline(sk, half, 7, 1, &oj) == BS_OK);
+  bs_free(oj);
+  REQUIRE(bs_sk_add_spline(sk, other, 7, 1, &oj) == BS_OK);
+  bs_free(oj);
+  int64_t line;
+  REQUIRE(bs_sk_add_line(sk, 2, 8, -2, 8, &line) == BS_OK);
+  REQUIRE(bs_sketch_close(sk, 1) == BS_OK);
+  char* pj;
+  REQUIRE(bs_doc_sketch_profiles_json(d, sid, &pj) == BS_OK);
+  json pr = take(pj);
+  REQUIRE(pr.size() == 1);
+  int64_t plate, relief;
+  REQUIRE(bs_feature_add(d, "extrude", (R"({"profiles":[")" + pr[0]["id"].get<std::string>() + R"("],"distance":"4"})").c_str(),
+                         &plate) == BS_OK);
+  std::string prof;
+  rectSketch(d, "origin/xz", -3, -12, 4, 2, &prof);
+  REQUIRE(bs_feature_add(d, "extrude",
+                         (R"({"profiles":[")" + prof + R"("],"distance":"0.6","operation":"join","flip":true})").c_str(),
+                         &relief) == BS_OK);
+  json t = settle(d);
+  CHECK(status(t, relief)["status"] == "ok");
+  {
+    SceneView sv(d);
+    REQUIRE(sv.bodies() == 1);
+    auto m = sv.body(0);
+    CHECK(m.bbox[1] == doctest::Approx(-4));
+    CHECK(m.bbox[4] == doctest::Approx(0.6));
   }
   bs_doc_close(d);
 }

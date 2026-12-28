@@ -22,6 +22,8 @@ const kModelToolTitles = {
   'save_project': 'Сохраняет проект',
   'close_project': 'Закрывает проект',
   'guide': 'Читает руководство BlueSketch',
+  'plan': 'Составляет план',
+  'mistakes': 'Список частых ошибок',
   'describe_model': 'Изучает модель',
   'render_model': 'Смотрит на модель',
   'set_view': 'Поворачивает вид',

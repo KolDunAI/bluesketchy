@@ -2233,6 +2233,15 @@ void Document::recompute() {
       cache_->byFeature = std::move(got.byFeature);
       cache_->meshes = std::move(got.meshes);
       seeded = true;
+      // The file may come from an older kernel: try again what failed there,
+      // and everything after it.
+      bool retry = false;
+      for (auto& f : plan) {
+        auto it = cache_->byFeature.find(f.id);
+        if (it == cache_->byFeature.end()) continue;
+        retry = retry || (it->second.out.status == "error" && f.preStatus.empty());
+        if (retry) cache_->byFeature.erase(it);
+      }
     }
   }
   seed.reset();
