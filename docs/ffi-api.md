@@ -181,7 +181,7 @@ UI считает ссылки непрозрачными строками: бе
 | `sketch` | `{"plane": ref}` — опорная плоскость или плоская грань |
 | `extrude` | `{"profiles": [ref...], "direction": "one"\|"symmetric"\|"two", "extent": "distance"\|"to"\|"through_all", "distance": expr, "distance2": expr, "to": ref, "taper": expr, "taper_inner": expr, "taper_link": "same"\|"opposite"\|"separate", "flip": bool, "operation": "new"\|"join"\|"cut"\|"intersect", "targets": [body ref...], "thin": null\|{"thickness": expr, "side": "inside"\|"outside"\|"center"}, "direction_ref": ref\|null}` |
 | `revolve` | `{"profiles": [...], "axis": ref, "angle_type": "full"\|"angle"\|"two"\|"range", "angle": expr, "angle2": expr, "start_angle": expr, "end_angle": expr, "reverse": bool, "operation": ..., "targets": [...]}` |
-| `fillet` | `{"edges": [ref...], "faces": [ref...], "radius": expr}`. С 0.27 скругление и фаска не обрываются на соседних рёбрах: если OCCT не может скруглить все рёбра сразу, ядро идёт по одному ребру, а ребро, которое OCCT не берёт (радиус больше соседней грани и т. п.), вырезает (или, у внутреннего угла, достраивает) профилем угла, протянутым вдоль ребра. Так работают прямые рёбра между плоскостями и окружности между соосными плоскостями, цилиндрами и конусами. Грани скругления называются по ребру (`f<id>.r:<ребро>`) |
+| `fillet` | `{"edges": [ref...], "faces": [ref...], "radius": expr}`. С 0.27 скругление и фаска не обрываются на соседних рёбрах: если OCCT не может скруглить все рёбра сразу, ядро идёт по одному ребру, а ребро, которое OCCT не берёт (радиус больше соседней грани и т. п.), вырезает (или, у внутреннего угла, достраивает) профилем угла, протянутым вдоль ребра. Так работают прямые рёбра между плоскостями и окружности между соосными плоскостями, цилиндрами и конусами. Если и так не вышло (наклонная стойка на кольце, швы, узкая полка), скругление строится шариком, который катится вдоль всей цепочки рёбер (`occt/rolling_blend_occt.inl`); там, где полка уже радиуса, шарик опирается на её край. Грани скругления называются по ребру (`f<id>.r:<ребро>`) |
 | `chamfer` | `{"edges": [...], "mode": "distance"\|"two_distances"\|"distance_angle", "distance": expr, "distance2": expr, "angle": expr}` |
 | `boolean` | `{"target": body ref, "tools": [body ref...], "operation": "join"\|"cut"\|"intersect", "keep_tools": bool}` |
 | `plane` | `{"mode": "offset"\|"angle"\|"midplane"\|"three_points"\|"edge_point", "refs": [ref...], "offset": expr, "angle": expr, "flip": bool}` |
@@ -718,6 +718,7 @@ bs_view_project(doc, view_json, &out_json)
 
 | Версия | Дата | Что |
 | --- | --- | --- |
+| 0.35.0 | 2026-12-28 | Сигнатуры не менялись. `fillet`: скругление катящимся шариком там, где OCCT не справляется (7.3). Операции, сохранённые в `.bsk` с ошибкой, при открытии считаются заново |
 | 0.35.0 | 2026-12-27 | Картинки: `bs_image_*`, `bs_sk_picture_set`, `bs_sk_pictures_json`, `bs_sk_picture_unlink`, `bs_doc_images_json`, операция `image`, ссылка `sketch:<id>/picture:<id>`, поля `picture` и `material` у областей, флаг `BS_SKE_PICTURE` (11.2) |
 | 0.34.0 | 2026-12-27 | Операция `shadow_cut` — вырез тенью (7.3). Сигнатуры не менялись |
 | 0.32.0 | 2026-12-27 | Источники света и тени: операция `light`, `bs_scene_lights_json`, `bs_shadow_*`, `bs_light_tracer_*` (12.2) |
