@@ -88,7 +88,6 @@ static std::vector<TopoDS_Face> rbFacesOf(const TopTools_IndexedDataMapOfShapeLi
 static RbTouch rbTouch(const RbSide& side, const gp_Pnt& c, double reach) {
   RbTouch best;
   for (auto& F : side.faces) {
-    std::vector<std::pair<double, gp_Pnt>> closest(F.bounds.size(), {1e100, gp_Pnt()});
     // Nearest point of every border the ball could rest on.
     auto border = [&](const RbFace::Bound& b, const gp_Pnt& q) {
       std::pair<double, gp_Pnt> r{1e100, gp_Pnt()};
