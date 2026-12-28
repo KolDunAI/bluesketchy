@@ -2826,3 +2826,50 @@ TEST_CASE("3d 0.28: no seam or tangent edges in the mesh") {
   }
   bs_doc_close(d);
 }
+
+// A relief on the face of a plate with a spline outline: the quick volume of
+// such a body is off by 1e-4, and the right result was thrown away as broken.
+TEST_CASE("3d: join on the face of a plate with a spline outline") {
+  if (!bs_has_3d()) return;
+  bs_doc* d = bs_doc_new(nullptr);
+  int64_t sid;
+  REQUIRE(bs_feature_add(d, "sketch", R"({"plane":"origin/xz"})", &sid) == BS_OK);
+  bs_sketch* sk;
+  REQUIRE(bs_sketch_open(d, sid, &sk) == BS_OK);
+  const double half[] = {0, -18, 8, -17, 12, -10, 9, -3, 11, 4, 6, 9, 2, 8};
+  double other[14];
+  for (int i = 0; i < 7; ++i) {
+    other[2 * i] = -half[12 - 2 * i];
+    other[2 * i + 1] = half[13 - 2 * i];
+  }
+  char* oj;
+  REQUIRE(bs_sk_add_spline(sk, half, 7, 1, &oj) == BS_OK);
+  bs_free(oj);
+  REQUIRE(bs_sk_add_spline(sk, other, 7, 1, &oj) == BS_OK);
+  bs_free(oj);
+  int64_t line;
+  REQUIRE(bs_sk_add_line(sk, 2, 8, -2, 8, &line) == BS_OK);
+  REQUIRE(bs_sketch_close(sk, 1) == BS_OK);
+  char* pj;
+  REQUIRE(bs_doc_sketch_profiles_json(d, sid, &pj) == BS_OK);
+  json pr = take(pj);
+  REQUIRE(pr.size() == 1);
+  int64_t plate, relief;
+  REQUIRE(bs_feature_add(d, "extrude", (R"({"profiles":[")" + pr[0]["id"].get<std::string>() + R"("],"distance":"4"})").c_str(),
+                         &plate) == BS_OK);
+  std::string prof;
+  rectSketch(d, "origin/xz", -3, -12, 4, 2, &prof);
+  REQUIRE(bs_feature_add(d, "extrude",
+                         (R"({"profiles":[")" + prof + R"("],"distance":"0.6","operation":"join","flip":true})").c_str(),
+                         &relief) == BS_OK);
+  json t = settle(d);
+  CHECK(status(t, relief)["status"] == "ok");
+  {
+    SceneView sv(d);
+    REQUIRE(sv.bodies() == 1);
+    auto m = sv.body(0);
+    CHECK(m.bbox[1] == doctest::Approx(-4));
+    CHECK(m.bbox[4] == doctest::Approx(0.6));
+  }
+  bs_doc_close(d);
+}

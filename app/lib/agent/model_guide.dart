@@ -15,13 +15,22 @@ const kModelGuide = r'''
 Скетч на origin/xz: локальная x = мировая X, локальная y = мировая Z.
 
 ## Порядок работы
-1. set_parameter — именованные размеры (width = 80 mm), чтобы модель была параметрической.
-2. create_sketch(plane, ops) — контур. Плоскость: origin/xy|xz|yz, face:<...> (плоская грань из
+1. План. Больше двух деталей — сначала plan: все детали по порядку, от большой к мелким, каждая со своими размерами и
+   границами: {"what":"накладка 0.6 мм","z":[4,4.6]}. По фото сначала перечисли все видимые детали и выбери лицевую
+   сторону. Не рассчитывай всё наперёд: коротко, до 15 шагов, уточнишь по ходу.
+2. set_parameter — именованные размеры (width = 80 mm), чтобы модель была параметрической.
+3. create_sketch(plane, ops) — контур. Плоскость: origin/xy|xz|yz, face:<...> (плоская грань из
    list_geometry / render_model labels=faces), feature:<id> (опорная плоскость).
-3. Смотреть результат: render_sketch (картинка скетча с id кривых), describe_model (текст).
-4. add_feature("extrude", {"profiles": [id области из ответа create_sketch], "distance": "10 mm"}).
-5. render_model — картинка 3D (labels="faces"/"edges" подписывает грани/рёбра и даёт их ссылки).
-6. fillet / chamfer / shell / hole … по ссылкам на рёбра и грани. Проверять status операций.
+   В ответе profiles — области; пусто — смотри open_ends. Картинка — render_sketch.
+4. add_feature("extrude", {"profiles": [id области из ответа], "distance": "10 mm", "operation": "join"}, step: номер шага).
+5. Проверка после каждого объёма. Приложение само сверяет его и отвечает check: объём до и после, место (place), замечания.
+   ok: false — исправь сразу, раньше новые операции не добавятся. ok: true — посмотри на картинку из ответа: та ли сторона,
+   размер, место. Не то — update_feature или undo, а не новая деталь поверх.
+6. fillet / chamfer / shell / hole … по ссылкам на рёбра и грани.
+7. В конце: plan без открытых шагов, render_model с двух сторон, сверка с заданием или фото.
+Столкнулся с ошибкой и нашёл выход — запиши в mistakes: другие агенты прочитают это до начала работы.
+Длина выдавливания идёт по нормали чертежа: origin/xy → +Z, origin/xz → −Y, origin/yz → +X, грань → наружу от тела;
+flip — в обратную сторону.
 
 ## Картинки
 Картинку, приложенную в чате, ты видишь прямо в сообщении, путь к ней не нужен. Просят деталь «по картинке» — рассмотри её и
@@ -95,7 +104,7 @@ sketch:<id>/<entity id> (отрезок скетча как ось), origin/x|y|
 - {"op":"arc_3pt","p1","mid","p2"}
 - {"op":"polygon","center":[x,y],"r":..,"n":6,"inscribed":true,"angle_deg":90} → {sides:[...], circle}
 - {"op":"slot","p1","p2","width"}  {"op":"arc_slot","center","r","start_deg","end_deg","width"}
-- {"op":"ellipse","center","a","b","angle_deg"}  {"op":"spline","points":[[x,y],...],"fit":true}
+- {"op":"ellipse","center","a","b","angle_deg"}  {"op":"spline","points":[[x,y],...],"fit":true,"closed":false}
 - {"op":"point","p":[x,y]}
 - {"op":"constraint","type":T,"refs":[...]}  T: coincident(точка,точка) horizontal/vertical(отрезок | 2 точки)
   parallel/perpendicular/collinear(2 отрезка) tangent equal concentric midpoint(точка, отрезок)
@@ -144,4 +153,5 @@ sketch:<id>/<entity id> (отрезок скетча как ось), origin/x|y|
 const kModelGuideShort =
     'Инструменты правят CAD-модель, открытую у пользователя в BlueSketch: каждое изменение он видит сразу. '
     'Перед первой правкой вызови guide (операции, скетчи, ссылки), затем describe_model и render_model. '
-    'Длины — мм, числовые поля — выражения с единицами ("20 mm", "width/2"). После правок проверяй status и картинку.';
+    'Длины — мм, числовые поля — выражения с единицами ("20 mm", "width/2"). Больше двух деталей — сначала plan. После '
+    'каждого объёма смотри check и картинку. Нашёл выход из ошибки — запиши в mistakes.';

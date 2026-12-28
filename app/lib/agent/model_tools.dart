@@ -11,11 +11,14 @@ import 'dart:typed_data';
 
 import '../core/core_api.dart';
 import '../picture/picture_file.dart';
+import 'agent_mistakes.dart';
 import 'mcp_server.dart';
+import 'model_check.dart';
 import 'model_guide.dart';
 import 'model_render.dart';
 
 const _notesEntry = 'ui/ai_notes.md';
+const _planEntry = 'ui/ai_plan.json';
 
 /// Вместо пути к файлу: картинка, приложенная в чате.
 const kAttachedPicture = 'attached';
@@ -71,8 +74,9 @@ int _int(Object? v, String what) => switch (v) {
 };
 
 class ModelTools {
-  ModelTools(this.host);
+  ModelTools(this.host, {AgentMistakes? mistakes}) : mistakes = mistakes ?? AgentMistakes.memory();
   final ModelToolHost host;
+  final AgentMistakes mistakes;
 
   CoreDocument get _doc => host.doc ?? (throw StateError('Проект закрыт: откройте модель в BlueSketch'));
 
@@ -257,6 +261,7 @@ class ModelTools {
       '3d_available': host.has3d,
       'rollback': tl.rollback,
       if (notes != null) 'notes': utf8.decode(notes, allowMalformed: true),
+      if (_plan(d) case final p when p.isNotEmpty) 'plan': p,
       'parameters': [
         for (final p in params)
           if (p.kind == ParamKind.user)
@@ -538,7 +543,13 @@ class ModelTools {
 
   // ---- правки -------------------------------------------------------------
 
-  Future<McpResult> _after(CoreDocument d, {int? id, bool render = false, Map<String, Object?> extra = const {}}) async {
+  Future<McpResult> _after(
+    CoreDocument d, {
+    int? id,
+    bool render = false,
+    Map<String, Object?> extra = const {},
+    Map<String, Object?> Function(Scene s)? check,
+  }) async {
     await _computed(d);
     final me = d.timeline().features.where((f) => f.id == id).firstOrNull;
     final bad = _problems(d);
@@ -549,20 +560,234 @@ class ModelTools {
     };
     if (!host.has3d) return McpResult(res);
     return _withScene(d, (s) async {
+      if (check != null) res['check'] = check(s);
       res['bodies'] = _bodies(s);
       if (!render) return McpResult(res);
-      final (png, _) = await renderModelPng(s, 'iso', width: 800, height: 600);
+      final view = id == null ? null : FeatureShape.of(s, id)?.view;
+      final (png, _) = await renderModelPng(s, view ?? 'iso', width: 800, height: 600);
       return McpResult(res, images: [png]);
     });
+  }
+
+  // ---- план и проверка ----------------------------------------------------
+
+  /// Операция, которая не прошла проверку: пока её не исправят, новые не
+  /// добавляются. [before] — тела без неё.
+  ({CoreDocument doc, int id, String? operation, BodiesState before, int? step, List<String> problems})? _failed;
+
+  /// Детали, которые агент добавил в [_builtDoc], и просили ли уже план.
+  CoreDocument? _builtDoc;
+  final _built = <int>{};
+  bool _planAsked = false;
+
+  static List<Map<String, Object?>> _plan(CoreDocument d) {
+    final raw = d.getEntry(_planEntry);
+    if (raw == null) return const [];
+    try {
+      final j = jsonDecode(utf8.decode(raw));
+      return j is List ? [for (final x in j) if (x is Map) x.cast<String, Object?>()] : const [];
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  void _savePlan(CoreDocument d, List<Map<String, Object?>> steps) {
+    d.setEntry(_planEntry, Uint8List.fromList(utf8.encode(jsonEncode(steps))));
+    host.afterEdit();
+  }
+
+  static String? _nextStep(List<Map<String, Object?>> plan) {
+    final i = plan.indexWhere((s) => s['done'] != true);
+    return i < 0 ? null : '${i + 1}. ${plan[i]['what']}';
+  }
+
+  static PlanBox _box(CoreDocument d, Map<String, Object?> step) {
+    double mm(Object? v) => v is num ? v.toDouble() : d.evalExpr('$v', expected: ValueDim.length).value;
+    return {
+      for (final axis in const ['x', 'y', 'z'])
+        if (step[axis] case final v?)
+          axis: v is List && v.length == 2
+              ? (math.min(mm(v[0]), mm(v[1])), math.max(mm(v[0]), mm(v[1])))
+              : _bad('$axis: нужны две границы в мм, например [4, 4.6]'),
+    };
+  }
+
+  Future<McpResult> _planTool(Map<String, Object?> a) async {
+    final d = _doc;
+    var plan = _plan(d);
+    if (a['steps'] != null) {
+      plan = [
+        for (final (i, raw) in _list(a['steps'], 'steps').indexed)
+          () {
+            final m = _map(raw, 'steps[$i]');
+            final what = '${m['what'] ?? ''}'.trim();
+            if (what.isEmpty) _bad('steps[$i]: нужно what — какая деталь и её размеры');
+            final step = {
+              'what': what,
+              for (final k in const ['x', 'y', 'z']) k: ?m[k],
+              if (m['done'] == true) 'done': true,
+            };
+            _box(d, step);
+            return step;
+          }(),
+      ];
+      if (plan.isEmpty) _bad('steps: нужен хотя бы один шаг');
+      _savePlan(d, plan);
+    }
+    if (a['done'] != null) {
+      final n = _int(a['done'], 'done');
+      if (n < 1 || n > plan.length) _bad('done: в плане шагов ${plan.length}');
+      plan[n - 1]['done'] = true;
+      _savePlan(d, plan);
+    }
+    if (plan.isEmpty) return const McpResult('(плана нет)');
+    return McpResult({'steps': plan, 'next': _nextStep(plan) ?? 'все шаги сделаны: сверь модель с заданием'});
+  }
+
+  /// Можно ли добавлять объём: прошлая операция в порядке и есть план.
+  Future<void> _mayBuild(CoreDocument d, FeatureType type, Map<String, Object?> a) async {
+    final bad = _failed;
+    if (bad != null) {
+      final f = identical(bad.doc, d) ? d.timeline().features.where((f) => f.id == bad.id).firstOrNull : null;
+      final gone = f == null || f.status == FeatureStatus.suppressed || f.status == FeatureStatus.rolledBack;
+      final reason = '${a['accept_check'] ?? ''}'.trim();
+      if (gone || reason.isNotEmpty) {
+        _failed = null;
+      } else {
+        // могли поправить чертёж или параметр, а не саму операцию
+        final now = await _withScene(d, (s) => _problemsOf(d, s, f, bad.operation, bad.before, bad.step));
+        if (now.isEmpty) {
+          _failed = null;
+        } else {
+          throw StateError(
+            'Операция не добавлена: #${bad.id} «${f.name}» не прошла проверку: ${now.join('; ')}. Исправь её '
+            '(update_feature, edit_sketch) или удали (feature_action delete). Если так задумано, повтори вызов с полем '
+            'accept_check: почему это верно.',
+          );
+        }
+      }
+    }
+    if (!kShapeFeatures.contains(type)) return;
+    if (!identical(_builtDoc, d)) {
+      _builtDoc = d;
+      _built.clear();
+      _planAsked = false;
+    }
+    if (_planAsked || _plan(d).isNotEmpty) return;
+    // одну-две детали можно и без плана; просим один раз, чтобы не застрять
+    if (d.timeline().features.where((f) => _built.contains(f.id)).length >= 2) {
+      _planAsked = true;
+      throw StateError(
+        'Операция не добавлена: это уже третья деталь, а плана нет. Вызови plan со списком всех деталей, '
+        'например {"steps": [{"what": "накладка 0.6 мм", "z": [4, 4.6]}]}, и повтори вызов с полем step.',
+      );
+    }
+  }
+
+  List<String> _problemsOf(CoreDocument d, Scene s, FeatureInfo f, String? operation, BodiesState before, int? step) {
+    final c = checkFeature(s, f, before, fresh: true, operation: operation);
+    return [...c.problems, ?_offPlan(d, c, step)];
+  }
+
+  static String? _offPlan(CoreDocument d, FeatureCheck c, int? step) {
+    final plan = _plan(d);
+    if (step == null || step < 1 || step > plan.length || c.shape == null) return null;
+    return planMismatch(c.shape!, _box(d, plan[step - 1]));
+  }
+
+  /// Проверить операцию после правки; ответ уходит агенту в поле check.
+  Map<String, Object?> _check(
+    CoreDocument d,
+    Scene s,
+    int id,
+    BodiesState before, {
+    required bool fresh,
+    String? operation,
+    int? step,
+    bool accepted = false,
+  }) {
+    final f = d.timeline().features.where((f) => f.id == id).firstOrNull;
+    if (f == null) return const {'ok': true};
+    final c = checkFeature(s, f, before, fresh: fresh, operation: operation);
+    final problems = [...c.problems, ?_offPlan(d, c, step)];
+    final was = _failed;
+    final plan = _plan(d);
+    if (problems.isEmpty || accepted) {
+      if (was?.id == id) _failed = null;
+      if (step != null && step >= 1 && step <= plan.length && plan[step - 1]['done'] != true) {
+        plan[step - 1]['done'] = true;
+        _savePlan(d, plan);
+      }
+    } else {
+      _failed = (doc: d, id: id, operation: operation, before: before, step: step, problems: problems);
+    }
+    return {
+      'ok': problems.isEmpty,
+      if (problems.isNotEmpty) 'problems': problems,
+      if (problems.isNotEmpty && !accepted) 'todo': 'Исправь #$id сейчас: пока проверка не пройдена, новые операции не добавляются',
+      if (c.notes.isNotEmpty) 'notes': c.notes,
+      'volume': c.changed,
+      if (c.shape case final x?) 'place': {for (final (i, k) in const ['x', 'y', 'z'].indexed) k: _rl([x.min[i], x.max[i]])},
+      if (plan.isNotEmpty) 'next_step': _nextStep(plan) ?? 'все шаги плана сделаны',
+      if (problems.isEmpty && was?.id == id) 'lesson': _lesson,
+    };
+  }
+
+  static const _lesson =
+      'Исправлено. Если такой ошибки нет в списке частых, запиши её для других агентов: mistakes {problem, fix}';
+
+  /// Сколько раз подряд инструмент ответил ошибкой.
+  final _misses = <String, int>{};
+
+  /// Агент нашёл выход не с первого раза — просим записать, какой.
+  Future<McpResult> Function(Map<String, Object?>) _learning(
+    String tool,
+    Future<McpResult> Function(Map<String, Object?>) run,
+  ) => (a) async {
+    try {
+      final r = await run(a);
+      final misses = _misses.remove(tool) ?? 0;
+      final data = r.data;
+      if (misses < 2 || data is! Map<String, Object?>) return r;
+      return McpResult({...data, 'lesson': _lesson}, images: r.images);
+    } on Object {
+      _misses.update(tool, (n) => n + 1, ifAbsent: () => 1);
+      rethrow;
+    }
+  };
+
+  Future<McpResult> _mistakes(Map<String, Object?> a) async {
+    final p = a['problem'], f = a['fix'];
+    if (p == null && f == null) {
+      await mistakes.load();
+      return McpResult({
+        'mistakes': [
+          for (final m in mistakes.all) {'problem': m.problem, 'fix': m.fix, if (!m.builtin) 'count': m.count},
+        ],
+      });
+    }
+    if (p == null || f == null) _bad('нужны оба поля: problem и fix');
+    final r = await mistakes.add('$p', '$f');
+    return McpResult(r.added ? 'Записано, другие агенты это увидят' : 'Такая запись уже есть: ${r.item.problem}. ${r.item.fix}');
   }
 
   FeatureType _type(Object? t) =>
       FeatureType.values.where((v) => v.wire == t).firstOrNull ??
       _bad('нет операции "$t"; есть: ${FeatureType.values.map((v) => v.wire).join(', ')}');
 
-  Future<McpResult> _add(Map<String, Object?> a) {
+  Future<McpResult> _add(Map<String, Object?> a) async {
     final type = _type(a['type']);
     final params = _map(a['params'], 'params');
+    final step = a['step'] == null ? null : _int(a['step'], 'step');
+    final solid = host.has3d && kSolidFeatures.contains(type);
+    var before = const <int, BodyMeasure>{};
+    if (solid) {
+      final d = _doc;
+      if (step != null && (step < 1 || step > _plan(d).length)) _bad('step: в плане шагов ${_plan(d).length}');
+      await _computed(d);
+      await _mayBuild(d, type, a);
+      before = await _withScene(d, measureBodies);
+    }
     late int id;
     final d = _edit('Операция агента', group: true, (d) {
       id = d.addFeature(type, params);
@@ -576,13 +801,47 @@ class ModelTools {
       }
       return d;
     });
-    return _after(d, id: id, render: a['render'] == true, extra: {'id': id, 'body_ref_if_new': 'body:$id'});
+    if (solid && kShapeFeatures.contains(type)) _built.add(id);
+    return _after(
+      d,
+      id: id,
+      render: a['render'] == true || solid && a['render'] != false,
+      extra: {'id': id, 'body_ref_if_new': 'body:$id'},
+      check: !solid
+          ? null
+          : (s) => _check(d, s, id, before, fresh: true, operation: _operation(type, params), step: step,
+              accepted: '${a['accept_check'] ?? ''}'.trim().isNotEmpty),
+    );
   }
 
-  Future<McpResult> _update(Map<String, Object?> a) {
+  static String? _operation(FeatureType type, Map<String, Object?> params) => switch (params['operation']) {
+    final String v => v,
+    _ => type == FeatureType.hole || type == FeatureType.shadowCut ? 'cut' : null,
+  };
+
+  Future<McpResult> _update(Map<String, Object?> a) async {
     final id = _int(a['id'], 'id');
-    final d = _edit('Операция агента', (d) => d..updateFeature(id, _map(a['params'], 'params')));
-    return _after(d, id: id, render: a['render'] == true);
+    final params = _map(a['params'], 'params');
+    final open = _doc;
+    final f = open.timeline().features.where((f) => f.id == id).firstOrNull;
+    final solid = host.has3d && f != null && kSolidFeatures.contains(f.type);
+    // неудачную операцию сверяем с моделью без неё, прочие — с тем, что было
+    final bad = _failed != null && identical(_failed!.doc, open) && _failed!.id == id ? _failed : null;
+    var before = bad?.before ?? const <int, BodyMeasure>{};
+    if (solid && bad == null) {
+      await _computed(open);
+      before = await _withScene(open, measureBodies);
+    }
+    final d = _edit('Операция агента', (d) => d..updateFeature(id, params));
+    return _after(
+      d,
+      id: id,
+      render: a['render'] == true || solid && a['render'] != false,
+      check: !solid
+          ? null
+          : (s) => _check(d, s, id, before, fresh: bad != null, step: bad?.step,
+              operation: params['operation'] as String? ?? bad?.operation),
+    );
   }
 
   Future<McpResult> _action(Map<String, Object?> a) {
@@ -659,7 +918,29 @@ class ModelTools {
       if (warnings.isNotEmpty) 'warnings': warnings,
       'sketch': _sketch(snap, dims),
       'profiles': _profiles(profiles),
+      if (profiles.isEmpty) 'open_ends': ?_openEnds(snap),
     };
+  }
+
+  /// Концы кривых, к которым ничего не примыкает: из-за них нет областей.
+  static List<String>? _openEnds(SkSnapshot snap) {
+    final ends = <(int, int), List<String>>{};
+    for (final e in snap.entities) {
+      if (!e.isCurve || e.construction || e.external || e.picture) continue;
+      final from = switch (e.type) {
+        SkEntityType.line || SkEntityType.spline => 0,
+        SkEntityType.arc || SkEntityType.ellipseArc => 1,
+        _ => null,
+      };
+      if (from == null || e.pts.length < from + 2) continue;
+      for (final (k, name) in const ['start', 'end'].indexed) {
+        final p = snap.entity(e.pts[from + k])?.p0;
+        if (p == null) continue;
+        (ends[((p.x * 1e3).round(), (p.y * 1e3).round())] ??= []).add('${e.id}.$name (${_f(p.x)}, ${_f(p.y)})');
+      }
+    }
+    final open = [for (final v in ends.values) if (v.length == 1) v.single];
+    return open.isEmpty ? null : open.take(12).toList();
   }
 
   Future<McpResult> _sketchReply(CoreDocument d, int id, Map<String, Object?> res, bool render) async {
@@ -973,9 +1254,42 @@ class ModelTools {
   late final List<McpTool> tools = [
     McpTool(
       'guide',
-      'Руководство по инструментам: порядок работы, параметры всех операций, язык операций скетча, ссылки.',
+      'Руководство по инструментам: порядок работы, частые ошибки, параметры всех операций, язык операций скетча, ссылки.',
       const {},
-      (_) async => const McpResult(kModelGuide),
+      (_) async {
+        await mistakes.load();
+        return McpResult('$kModelGuide${mistakes.guide}');
+      },
+      readOnly: true,
+    ),
+    McpTool(
+      'plan',
+      'План построения, хранится в модели. steps — записать все детали по порядку: what (деталь и размеры), x/y/z — '
+          'границы в мм [от, до], приложение сверит с ними место детали. done — отметить шаг номер N. Без полей — прочитать.',
+      {
+        'steps': {
+          'type': 'array',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'what': _s,
+              for (final k in ['x', 'y', 'z']) k: {'type': 'array', 'items': <String, Object?>{}},
+              'done': _b,
+            },
+            'required': ['what'],
+          },
+        },
+        'done': _i,
+      },
+      _planTool,
+    ),
+    McpTool(
+      'mistakes',
+      'Частые ошибки агентов, общий список для всех проектов. Без полей — прочитать. Столкнулся с ошибкой и нашёл выход — '
+          'запиши: problem (что пошло не так) и fix (как делать). Коротко и для любой модели, без имён и номеров из проекта.',
+      const {'problem': _s, 'fix': _s},
+      _mistakes,
+      // модель не меняет, поэтому разрешения не просит
       readOnly: true,
     ),
     McpTool(
@@ -1062,7 +1376,7 @@ class ModelTools {
         'name': _s,
         'render': _b,
       },
-      _createSketch,
+      _learning('create_sketch', _createSketch),
       required: ['plane', 'ops'],
     ),
     McpTool(
@@ -1070,28 +1384,31 @@ class ModelTools {
       'Изменить скетч операциями ops (как в create_sketch, плюс set_dimension, delete, trim, move_point …). '
           'При ошибке ничего не меняется; atomic=false — пропускать неудачные операции.',
       {'sketch_id': _i, 'ops': _ops, 'atomic': _b, 'render': _b},
-      _editSketch,
+      _learning('edit_sketch', _editSketch),
       required: ['sketch_id', 'ops'],
     ),
     McpTool(
       'add_feature',
       'Добавить операцию в историю после маркера отката: extrude, revolve, fillet, chamfer, shell, hole, boolean, '
-          'primitive, plane, pattern_*, mirror_body, sweep, loft, pipe, coil, light (источник света) и др. Возвращает id, статус и тела.',
+          'primitive, plane, pattern_*, mirror_body, sweep, loft, pipe, coil, light (источник света) и др. Возвращает id, статус, '
+          'тела, картинку и check — проверку объёма: пока она не пройдена, новые операции не добавляются.',
       {
         'type': _s,
         'params': _o,
         'name': _s,
-        'render': _b,
+        'step': {'type': 'integer', 'description': 'номер шага из plan: место детали сверяется с ним'},
+        'accept_check': {'type': 'string', 'description': 'почему замечание check не ошибка, а замысел'},
+        'render': {'type': 'boolean', 'description': 'картинка в ответе; для объёма по умолчанию да'},
         'hide_sketches': {'type': 'boolean', 'description': 'скрыть использованные скетчи (по умолчанию да)'},
       },
-      _add,
+      _learning('add_feature', _add),
       required: ['type', 'params'],
     ),
     McpTool(
       'update_feature',
       'Изменить параметры операции (только переданные ключи).',
       {'id': _i, 'params': _o, 'render': _b},
-      _update,
+      _learning('update_feature', _update),
       required: ['id', 'params'],
     ),
     McpTool(
@@ -1359,7 +1676,9 @@ class SketchOps {
           s.addEllipse(c, c + Vec2(math.cos(a), math.sin(a)) * num_('a'), num_('b')),
         );
       case 'spline':
-        return s.addSpline(pts(), fit: op['fit'] != false);
+        final p = pts();
+        if (op['closed'] == true && p.isNotEmpty && p.first != p.last) p.add(p.first);
+        return s.addSpline(p, fit: op['fit'] != false);
       case 'constraint':
         final t = _ctype(op['type'], dim: false);
         try {

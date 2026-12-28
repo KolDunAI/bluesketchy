@@ -19,6 +19,7 @@ import '../state/editor_controller.dart';
 import 'acp_client.dart';
 import 'agent_config.dart';
 import 'agent_items.dart';
+import 'agent_mistakes.dart';
 import 'app_control.dart' show AppControlHost;
 import 'api_chat.dart';
 import 'chat_history.dart';
@@ -54,11 +55,14 @@ Future<Directory> agentWorkspace(String name, String key) async {
   return agentWorkspaceIn(base, name, key).create(recursive: true);
 }
 
+/// Общая папка агентов на этом устройстве.
+Future<Directory> agentFolder() async =>
+    Directory('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}Agent');
+
 /// Разговоры всех проектов. Лежит рядом с рабочими папками, а не в них: без
 /// разрешения агент чужих разговоров не читает.
 Future<Directory> agentChatsFolder() async {
-  final s = Platform.pathSeparator;
-  return Directory('${(await getApplicationSupportDirectory()).path}${s}Agent${s}chats');
+  return Directory('${(await agentFolder()).path}${Platform.pathSeparator}chats');
 }
 
 /// Все написания пути к файлу проекта, первым — то, что идёт в ключ.
@@ -117,9 +121,11 @@ class AgentSessionInfo {
 typedef SavedAgentChat = (SavedChat, List<Object?>);
 
 class AgentController extends ChangeNotifier implements AcpClientDelegate, ModelToolHost {
-  AgentController({required this.settings, required this.core, this.channelFactory, this.chatHttp, this.workspace = agentWorkspace, this.projectTitles, this.app, AgentChatHistory? history})
+  AgentController({required this.settings, required this.core, this.channelFactory, this.chatHttp, this.workspace = agentWorkspace, this.projectTitles, this.app, AgentChatHistory? history, AgentMistakes? mistakes})
     // свою папку подставляют тесты: их разговоры на диск не идут
-    : history = history ?? (workspace == agentWorkspace ? AgentChatHistory(agentChatsFolder) : AgentChatHistory.memory()) {
+    : history = history ?? (workspace == agentWorkspace ? AgentChatHistory(agentChatsFolder) : AgentChatHistory.memory()),
+      mistakes = mistakes ?? (workspace == agentWorkspace ? AgentMistakes(agentFolder) : AgentMistakes.memory()) {
+    unawaited(this.mistakes.load().catchError((Object _) {}));
     _endpoint = McpEndpoint(tools: [..._tools.tools, viewTool(this), screenshotTool()], instructions: kModelGuideShort, errorText: agentErrorText);
     final app = this.app;
     _homeEndpoint = app == null
@@ -150,18 +156,21 @@ class AgentController extends ChangeNotifier implements AcpClientDelegate, Model
   /// Разговоры всех проектов.
   final AgentChatHistory history;
 
+  /// Частые ошибки агентов, общие для всех проектов.
+  final AgentMistakes mistakes;
+
   /// Нынешние названия проектов по путям их файлов.
   final Map<String, String> Function()? projectTitles;
 
   /// Список проектов; без него разговор возможен только в открытом проекте.
   final AppControlHost? app;
 
-  late final ModelTools _tools = ModelTools(this);
+  late final ModelTools _tools = ModelTools(this, mistakes: mistakes);
   late final McpEndpoint _endpoint, _homeEndpoint;
 
   /// Инструменты нынешнего разговора.
   McpEndpoint get _talk => atHome ? _homeEndpoint : _endpoint;
-  String get _guide => atHome ? '$kHomeGuide\n$kModelGuide' : kModelGuide;
+  String get _guide => '${atHome ? '$kHomeGuide\n' : ''}$kModelGuide${mistakes.guide}';
 
   McpEndpoint get modelTools => _endpoint;
 

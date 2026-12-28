@@ -15,6 +15,7 @@ import 'agent_bridge.dart';
 import 'agent_config.dart';
 import 'agent_controller.dart';
 import 'agent_markdown.dart' show AgentCode;
+import 'agent_mistakes.dart';
 import 'app_control.dart';
 import 'terminals.dart' show stripAnsi;
 import 'window_shot.dart';
@@ -153,6 +154,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             value: a.autoApproveModel,
             onChanged: (v) => a.autoApproveModel = v,
           ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Частые ошибки агентов'),
+            subtitle: const Text('Агенты читают этот список перед работой и сами его пополняют'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showAgentMistakes(context, a.mistakes),
+          ),
           if (a.client?.canLogout ?? false)
             Align(
               alignment: Alignment.centerLeft,
@@ -215,6 +223,67 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Готово'))],
       );
     },
+  );
+}
+
+/// Список частых ошибок: что читают агенты. Записи агентов можно убрать.
+Future<void> showAgentMistakes(BuildContext context, AgentMistakes list) =>
+    showDialog<void>(context: context, builder: (_) => _MistakesDialog(list));
+
+class _MistakesDialog extends StatefulWidget {
+  const _MistakesDialog(this.list);
+  final AgentMistakes list;
+
+  @override
+  State<_MistakesDialog> createState() => _MistakesDialogState();
+}
+
+class _MistakesDialogState extends State<_MistakesDialog> {
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_run(widget.list.load));
+  }
+
+  Future<void> _run(Future<void> Function() job) async {
+    try {
+      await job();
+      _error = null;
+    } on Object catch (e) {
+      _error = 'Список не читается: $e';
+    }
+    if (mounted) setState(() {});
+  }
+
+  Widget _tile(AgentMistake m) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(m.problem),
+    subtitle: Text(m.count > 1 ? '${m.fix}\nВстретилась раз: ${m.count}' : m.fix),
+    trailing: m.builtin
+        ? null
+        : GlassButton(
+            icon: Icons.delete_outline,
+            tooltip: 'Убрать запись',
+            small: true,
+            onPressed: () => _run(() => widget.list.remove(m.id)),
+          ),
+  );
+
+  @override
+  Widget build(BuildContext context) => GlassDialog(
+    title: const Text('Частые ошибки агентов'),
+    maxWidth: 560,
+    children: [
+      if (_error != null) Text(_error!),
+      const PanelLabel('Записали агенты'),
+      if (widget.list.own.isEmpty) const Text('Пока пусто: запись появится, когда агент найдёт выход из новой ошибки.'),
+      for (final m in widget.list.own) _tile(m),
+      const PanelLabel('Известные заранее'),
+      for (final m in kKnownMistakes) _tile(m),
+    ],
+    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Закрыть'))],
   );
 }
 

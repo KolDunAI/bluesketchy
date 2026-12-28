@@ -1426,16 +1426,35 @@ class OcctKernel final : public Kernel {
   }
   static double toleranceLimit(double before) { return std::max(0.05, 2 * before); }
 
-  // OCCT can report success and still lose a part of the body when faces
-  // nearly coincide, so the volume must be one the operation can give.
-  static bool resultOk(BoolOp op, double va, double vb, double tol, const TopoDS_Shape& r) {
-    if (va < 0 || vb < 0) return true;
-    if (vertexTolerance(r) > tol) return false;
-    double v = std::max(0.0, solidVolume(r));
-    double eps = 1e-6 + 1e-5 * (va + vb);
+  // The same by Gauss-Kronrod: slower, for faces bounded by splines, where the
+  // quick integral is off by some 1e-4 of the volume. (VolumeProperties with a
+  // tolerance is no better there: it stops at values off by several percent.)
+  static double exactVolume(const TopoDS_Shape& s) {
+    if (s.IsNull() || !TopExp_Explorer(s, TopAbs_SOLID).More()) return -1;
+    GProp_GProps g;
+    BRepGProp::VolumePropertiesGK(s, g, 1e-6, Standard_False, Standard_True);
+    return g.Mass();
+  }
+
+  // Whether the operation can give volume `v` out of `va` and `vb`.
+  static bool volumeFits(BoolOp op, double va, double vb, double v, double rel) {
+    double eps = 1e-6 + rel * (va + vb);
     if (op == BoolOp::Fuse) return v >= std::max(va, vb) - eps && v <= va + vb + eps;
     if (op == BoolOp::Cut) return v >= va - vb - eps && v <= va + eps;
     return v <= std::min(va, vb) + eps;
+  }
+
+  // OCCT can report success and still lose a part of the body when faces
+  // nearly coincide, so the volume must be one the operation can give.
+  static bool resultOk(BoolOp op, const TopoDS_Shape& a, const TopoDS_Shape& b, double va, double vb, double tol,
+                       const TopoDS_Shape& r) {
+    if (va < 0 || vb < 0) return true;
+    if (vertexTolerance(r) > tol) return false;
+    double v = std::max(0.0, solidVolume(r));
+    if (volumeFits(op, va, vb, v, 1e-5)) return true;
+    // A near miss may be the error of the quick integral, not of the result.
+    if (!volumeFits(op, va, vb, v, 1e-2)) return false;
+    return volumeFits(op, exactVolume(a), exactVolume(b), std::max(0.0, exactVolume(r)), 1e-5);
   }
 
   ShapeP boolean(BoolOp op, const ShapeP& a, const ShapeP& b, std::string* err) override {
@@ -1455,12 +1474,12 @@ class OcctKernel final : public Kernel {
         bop->SetTools(tools);
         if (fuzzy > 0) bop->SetFuzzyValue(fuzzy);
         bop->Build();
-        if (!bop->IsDone() || !resultOk(op, va, vb, tol, bop->Shape())) continue;
+        if (!bop->IsDone() || !resultOk(op, S(a), S(b), va, vb, tol, bop->Shape())) continue;
         NameMap nm(bop->Shape());
         nm.carry(a, *bop);
         nm.carry(b, *bop);
         ShapeP r = unifyNamed(bop->Shape(), nm, "x");
-        if (r && resultOk(op, va, vb, tol, S(r))) return r;
+        if (r && resultOk(op, S(a), S(b), va, vb, tol, S(r))) return r;
       }
       *err = "Булева операция не удалась: грани тел почти совпадают. Сдвиньте одну из них";
       return nullptr;
