@@ -269,6 +269,7 @@ Future<(Uint8List, Map<String, Object?>)> renderModelPng(
 
   // тела: буфер глубины, цвет и номер грани
   final zb = Float32List(w * h)..fillRange(0, w * h, -1e30);
+  final noDepth = zb[0];
   final rgba = Uint8List(w * h * 4);
   for (var k = 0; k < w * h; k++) {
     rgba[4 * k] = 0xF6;
@@ -279,8 +280,18 @@ Future<(Uint8List, Map<String, Object?>)> renderModelPng(
   final ids = Int32List(w * h)..fillRange(0, w * h, -1);
   final faceOf = <(int, int)>[]; // номер → (тело, грань)
   final light = _unit([for (var k = 0; k < 3; k++) n[k] * 1.0 + u[k] * 0.55 - r[k] * 0.35]);
-  for (final (order, bi) in bodies.indexed) {
+  // поддержки печати — после модели: ближний слой, полупрозрачный
+  bool isSupport(int bi) => scene.bodies[bi].flags & BodyFlags.support != 0;
+  Float32List? veilZ;
+  Uint8List? veil;
+  for (final (order, bi) in [
+    ...bodies.indexed.where((e) => !isSupport(e.$2)),
+    ...bodies.indexed.where((e) => isSupport(e.$2)),
+  ]) {
     final b = scene.bodies[bi];
+    final support = isSupport(bi);
+    final depth = support ? veilZ ??= Float32List.fromList(zb) : zb;
+    final out = support ? veil ??= Uint8List(w * h * 4) : rgba;
     final base = faceOf.length;
     final hot = <bool>[];
     final bodyHot = highlight.contains(scene.bodyRef(bi));
@@ -325,14 +336,23 @@ Future<(Uint8List, Map<String, Object?>)> renderModelPng(
           if (l1 < -1e-6 || l2 < -1e-6 || l1 + l2 > 1 + 1e-6) continue;
           final z = az + l1 * (bz - az) + l2 * (gz - az);
           final q = y * w + x;
-          if (z <= zb[q]) continue;
-          zb[q] = z;
-          ids[q] = base + face;
-          rgba[4 * q] = cr;
-          rgba[4 * q + 1] = cg;
-          rgba[4 * q + 2] = cb;
+          if (z <= depth[q]) continue;
+          depth[q] = z;
+          // за поддержкой видна грань модели: подпись — её
+          if (!support || zb[q] == noDepth) ids[q] = base + face;
+          out[4 * q] = cr;
+          out[4 * q + 1] = cg;
+          out[4 * q + 2] = cb;
+          out[4 * q + 3] = 0xFF;
         }
       }
+    }
+  }
+
+  if (veil != null) {
+    for (var k = 0; k < rgba.length; k++) {
+      if (veil[k | 3] == 0) continue;
+      rgba[k] = (veil[k] * kSupportAlpha + rgba[k] * (1 - kSupportAlpha)).round();
     }
   }
 
@@ -373,6 +393,7 @@ Future<(Uint8List, Map<String, Object?>)> renderModelPng(
   // рёбра: видимые отрезки по буферу глубины
   final edgeAt = <(int, int), (double, ui.Offset)>{};
   for (final bi in bodies) {
+    if (isSupport(bi)) continue;
     final b = scene.bodies[bi];
     final E = b.edgePositions;
     final hotEdges = {

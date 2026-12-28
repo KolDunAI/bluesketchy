@@ -256,6 +256,7 @@ Occluders occluders(const Scene& sc, const std::vector<int64_t>& bodies) {
   for (auto& b : sc.bodies) {
     if (b->flags & (BS_BODY_PREVIEW | BS_BODY_PREVIEW_CUT)) continue;
     if (glow.count(b->bodyId) || (!only.empty() && !only.count(b->bodyId))) continue;
+    if (only.empty() && (b->flags & BS_BODY_SUPPORT)) continue;
     uint32_t base = (uint32_t)(o.pos.size() / 3);
     o.pos.insert(o.pos.end(), b->positions.begin(), b->positions.end());
     for (uint32_t i : b->indices) o.tri.push_back(base + i);

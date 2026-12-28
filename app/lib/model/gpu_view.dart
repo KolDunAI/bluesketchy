@@ -349,7 +349,7 @@ class GpuView {
       ((c.b * 255).round() << 8) |
       (c.a * 255).round();
 
-  /// Заливка непрозрачных тел в RGBA w×h (верхняя строка первой), или
+  /// Заливка тел (поддержки печати — полупрозрачные) в RGBA w×h (верхняя строка первой), или
   /// null, если видеокарта не справилась (тогда — процессор). С [edges]
   /// поверх — рёбра тел, очерк гладких граней из [silhouettes] (отрезки и
   /// нормали двух треугольников) и, если просили, невидимые рёбра пунктиром.
@@ -438,6 +438,7 @@ class GpuView {
     var next = 0;
     for (final b in scene.bodies) {
       if (!_opaque(b)) continue;
+      final support = b.flags & BodyFlags.support != 0;
       final id = base == null ? next : base[b];
       next += b.nTriangles;
       if (id == null) continue;
@@ -447,14 +448,21 @@ class GpuView {
         return false;
       }
       if (color != null) _select(b, g, picks);
-      draws.add((g.handle, id, b.colorRgba));
+      draws.add((
+        g.handle,
+        id,
+        support
+            ? b.colorRgba & 0xFFFFFF00 | (kSupportAlpha * 255).round()
+            : b.colorRgba,
+      ));
       // диапазон глубины — по описанной сфере тела
       final c = g.center;
       final d = m[8] * c[0] + m[9] * c[1] + m[10] * c[2] + m[11];
       final r = g.radius * math.sqrt(m[8] * m[8] + m[9] * m[9] + m[10] * m[10]);
       dMin = math.min(dMin, d - r);
       dMax = math.max(dMax, d + r);
-      if (color != null && edges != null) {
+      // у поддержек рёбер не видно: они закрыли бы вырез
+      if (color != null && edges != null && !support) {
         // границы скруглений — первыми, под рёбрами
         if (smooth != null && edges.smooth != null) {
           final s = _lines(_smoothLines, b, smooth(b), null);

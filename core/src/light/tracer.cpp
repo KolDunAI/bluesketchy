@@ -218,6 +218,7 @@ uint8_t toByte(float x, float scale) {
 }
 constexpr uint32_t kScreenRgb = 0xE8E4DC, kSelectedRgb = 0xFFD23F, kHolderRgb = 0xD8D8D8;
 constexpr int kEmit = 256;
+constexpr float kVeil = 0.35f;  // opacity of supports, as in the ordinary view
 }  // namespace
 
 Tracer::Tracer(std::shared_ptr<const Scene> sc) : sc_(std::move(sc)) {
@@ -275,7 +276,7 @@ void Tracer::loop() {
 }
 
 void Tracer::prepare() {
-  std::vector<float> tris;
+  std::vector<float> tris, veil;
   auto addMat = [&](uint32_t rgb, int light) {
     Material m;
     linearRgb(rgb, m.rgb);
@@ -294,20 +295,24 @@ void Tracer::prepare() {
     for (auto& l : sc_->lights) glows |= l->body == b.bodyId;
     for (int i = 0; i < (int)lights_.size(); ++i)
       if (lights_[i]->body == b.bodyId) li = i;
-    int32_t m = addMat(b.color >> 8, li);
+    const bool support = (b.flags & BS_BODY_SUPPORT) && !glows;
+    auto& pos = support ? veil : tris;
+    auto& nrm = support ? veil_.normals : normals_;
+    int32_t m = support ? -1 : addMat(b.color >> 8, li);
     for (size_t t = 0; t * 3 + 2 < b.indices.size(); ++t) {
       for (int k = 0; k < 3; ++k)
         for (int c = 0; c < 3; ++c) {
           size_t v = (size_t)b.indices[t * 3 + k] * 3 + c;
-          tris.push_back(b.positions[v]);
-          normals_.push_back(v < b.normals.size() ? b.normals[v] : 0);
+          pos.push_back(b.positions[v]);
+          nrm.push_back(v < b.normals.size() ? b.normals[v] : 0);
           lo[c] = std::min(lo[c], (double)b.positions[v]), hi[c] = std::max(hi[c], (double)b.positions[v]);
         }
+      uint32_t paint = t < b.triColor.size() ? b.triColor[t] : 0;
+      (support ? veil_.color : color_).push_back((paint ? paint : b.color) >> 8);
+      (support ? veil_.origin : origin_).push_back({bi, t < b.triFace.size() ? b.triFace[t] : -1});
+      if (support) continue;
       blocks_.push_back(glows ? 0 : 1);
       mat_.push_back(m);
-      uint32_t paint = t < b.triColor.size() ? b.triColor[t] : 0;
-      color_.push_back((paint ? paint : b.color) >> 8);
-      origin_.push_back({bi, t < b.triFace.size() ? b.triFace[t] : -1});
     }
   }
   auto addPart = [&](const std::vector<float>& t, int32_t m, uint32_t rgb, bool blocks) {
@@ -342,6 +347,7 @@ void Tracer::prepare() {
   }
   size_ = lo[0] <= hi[0] ? std::max(1.0, V3(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]).len()) : 1;
   bvh_.build(std::move(tris));
+  veil_.bvh.build(std::move(veil));
   for (auto* l : lights_) {
     emit_.push_back(emitters(*l, kEmit, bodyOf(*sc_, *l)));
     beam_.emplace_back(l->beam);
@@ -457,7 +463,7 @@ bool Tracer::render(const Job& j) {
   const float far = (float)(2 * reach + size_ + 2);
   const float bias = (float)(size_ * 2e-5 + 1e-4);
 
-  std::vector<uint8_t> selected(bvh_.size(), 0);
+  std::vector<uint8_t> selected(bvh_.size(), 0), veilSelected(veil_.bvh.size(), 0);
   if (!opt.selected.empty()) {
     std::vector<std::vector<char>> pick(sc_->bodies.size());
     for (size_t b = 0; b < sc_->bodies.size(); ++b) {
@@ -467,12 +473,16 @@ bool Tracer::render(const Job& j) {
       if (!whole)
         for (size_t f = 0; f < m.faceRefs.size(); ++f) pick[b][f] = opt.selected.count(m.faceRefs[f]) > 0;
     }
-    for (size_t t = 0; t < selected.size(); ++t)
-      if (origin_[t].body >= 0) {
-        auto& p = pick[origin_[t].body];
-        int f = origin_[t].face;
-        selected[t] = p[f < 0 || f + 1 >= (int)p.size() ? p.size() - 1 : f];
-      }
+    auto mark = [&](const std::vector<Origin>& from, std::vector<uint8_t>& to) {
+      for (size_t t = 0; t < to.size(); ++t)
+        if (from[t].body >= 0) {
+          auto& p = pick[from[t].body];
+          int f = from[t].face;
+          to[t] = p[f < 0 || f + 1 >= (int)p.size() ? p.size() - 1 : f];
+        }
+    };
+    mark(origin_, selected);
+    mark(veil_.origin, veilSelected);
   }
 
   const int aa = j.quality ? 2 : 1;      // primary rays per pixel side
@@ -484,12 +494,69 @@ bool Tracer::render(const Job& j) {
   std::vector<std::array<float, 3>> lightRgb(lights_.size());
   for (size_t i = 0; i < lights_.size(); ++i) linearRgb(lights_[i]->rgb, lightRgb[i].data());
 
-  auto shade = [&](float px, float py, float jitter, float out[4]) {
-    double sx = px * vw.width / j.w, sy = py * vw.height / j.h;
-    V3 o = R * (sx - vw.m[3]) + U * (sy - vw.m[7]) + D * (startD - vw.m[11]);
-    const float of[3] = {(float)o.x, (float)o.y, (float)o.z};
+  // Light on the surface that a primary ray from o hits.
+  auto surface = [&](const Bvh& bvh, const std::vector<float>& normals, const Bvh::Hit& hit, const V3& o,
+                     uint32_t rgb, float jitter, float out[3]) {
+    const float* tr = bvh.tri(hit.tri);
+    V3 a(tr), g = cross(V3(tr + 3) - a, V3(tr + 6) - a).unit();
+    if (dot(g, V3(dir)) > 0) g = g * -1.0;
+    const float* nr = &normals[(size_t)hit.tri * 9];
+    V3 n = V3(nr) * (1 - hit.u - hit.v) + V3(nr + 3) * hit.u + V3(nr + 6) * hit.v;
+    n = n.len() > 1e-6 ? n.unit() : g;
+    if (dot(n, g) < 0) n = n * -1.0;
+    V3 p = o + V3(dir) * hit.t + g * bias;
+    const float pf[3] = {(float)p.x, (float)p.y, (float)p.z};
+    float col[3], light[3];
+    linearRgb(rgb, col);
+    // Weak even light with a hint of shape, or the dark side is one flat spot.
+    float amb = (float)opt.ambient * (0.4f + 0.6f * (float)std::abs(dot(n, V3(dir))));
+    for (int k = 0; k < 3; ++k) light[k] = amb;
+    for (size_t li = 0; li < lights_.size(); ++li) {
+      auto& em = emit_[li];
+      if (em.empty()) continue;
+      // How much light would come if nothing were in the way: from the same
+      // parts at every pixel, so lit surfaces stay smooth.
+      auto toward = [&](size_t q, V3* d, double* r) {
+        *d = V3(em[q].p) - p;
+        *r = d->len();
+        if (*r < 1e-9) return false;
+        *d = *d * (1 / *r);
+        return dot(*d, g) > 0;
+      };
+      const size_t step = (em.size() + even - 1) / even;
+      double upTo[64], all = 0, r;
+      V3 d;
+      int parts = 0;
+      for (size_t q = 0; q < em.size(); q += step) {
+        double cs;
+        if (toward(q, &d, &r) && (cs = dot(n, d)) > 0) {
+          double c = -dot(V3(em[q].n), d);
+          all += (em[q].lambert ? std::max(0.0, c) / kPi : beam_[li].peak * beam_[li].at(c)) * cs / (r * r);
+        }
+        upTo[parts++] = all;
+      }
+      if (all <= 0) continue;
+      // Rays tell which share of it arrives: each stands for an equal part of
+      // the light, and every ray of a pixel goes to another place.
+      const int cnt = (int)std::min<size_t>(rays, em.size());
+      int came = 0;
+      for (int i = 0, at = 0; i < cnt; ++i) {
+        double want = all * (i + jitter) / cnt;
+        while (at + 1 < parts && upTo[at] <= want) ++at;
+        size_t q = at * step, near = std::min(q + (size_t)(jitter * step), em.size() - 1);
+        if (!toward(near, &d, &r)) toward(q, &d, &r);
+        const float df[3] = {(float)d.x, (float)d.y, (float)d.z};
+        if (!bvh_.blocked(pf, df, 0, (float)r * 0.9999f, blocks_.data())) ++came;
+      }
+      const double e = lights_[li]->lumens / parts * all * came / cnt * 1e6;
+      for (int k = 0; k < 3; ++k) light[k] += (float)e * gain * lightRgb[li][k];
+    }
+    for (int k = 0; k < 3; ++k) out[k] = col[k] * light[k];
+  };
+
+  // What is behind the supports; best: how far it is.
+  auto solid = [&](const V3& o, const float of[3], float jitter, float& best, float out[4]) {
     Bvh::Hit hit;
-    float best = far;
     if (bvh_.nearest(of, dir, 0, far, &hit)) best = hit.t;
     // Screens: seen only from the side the light is on.
     const ScreenPart* scr = nullptr;
@@ -538,61 +605,21 @@ bool Tracer::render(const Job& j) {
       for (int k = 0; k < 3; ++k) out[k] = 0.55f + 0.6f * lightRgb[m.light][k];
       return;
     }
-    const float* tr = bvh_.tri(hit.tri);
-    V3 a(tr), g = cross(V3(tr + 3) - a, V3(tr + 6) - a).unit();
-    if (dot(g, V3(dir)) > 0) g = g * -1.0;
-    const float* nr = &normals_[(size_t)hit.tri * 9];
-    V3 n = V3(nr) * (1 - hit.u - hit.v) + V3(nr + 3) * hit.u + V3(nr + 6) * hit.v;
-    n = n.len() > 1e-6 ? n.unit() : g;
-    if (dot(n, g) < 0) n = n * -1.0;
-    V3 p = o + V3(dir) * hit.t + g * bias;
-    const float pf[3] = {(float)p.x, (float)p.y, (float)p.z};
-    float col[3], light[3];
-    linearRgb(selected[hit.tri] ? kSelectedRgb : color_[hit.tri], col);
-    // Weak even light with a hint of shape, or the dark side is one flat spot.
-    float amb = (float)opt.ambient * (0.4f + 0.6f * (float)std::abs(dot(n, V3(dir))));
-    for (int k = 0; k < 3; ++k) light[k] = amb;
-    for (size_t li = 0; li < lights_.size(); ++li) {
-      auto& em = emit_[li];
-      if (em.empty()) continue;
-      // How much light would come if nothing were in the way: from the same
-      // parts at every pixel, so lit surfaces stay smooth.
-      auto toward = [&](size_t q, V3* d, double* r) {
-        *d = V3(em[q].p) - p;
-        *r = d->len();
-        if (*r < 1e-9) return false;
-        *d = *d * (1 / *r);
-        return dot(*d, g) > 0;
-      };
-      const size_t step = (em.size() + even - 1) / even;
-      double upTo[64], all = 0, r;
-      V3 d;
-      int parts = 0;
-      for (size_t q = 0; q < em.size(); q += step) {
-        double cs;
-        if (toward(q, &d, &r) && (cs = dot(n, d)) > 0) {
-          double c = -dot(V3(em[q].n), d);
-          all += (em[q].lambert ? std::max(0.0, c) / kPi : beam_[li].peak * beam_[li].at(c)) * cs / (r * r);
-        }
-        upTo[parts++] = all;
-      }
-      if (all <= 0) continue;
-      // Rays tell which share of it arrives: each stands for an equal part of
-      // the light, and every ray of a pixel goes to another place.
-      const int cnt = (int)std::min<size_t>(rays, em.size());
-      int came = 0;
-      for (int i = 0, at = 0; i < cnt; ++i) {
-        double want = all * (i + jitter) / cnt;
-        while (at + 1 < parts && upTo[at] <= want) ++at;
-        size_t q = at * step, near = std::min(q + (size_t)(jitter * step), em.size() - 1);
-        if (!toward(near, &d, &r)) toward(q, &d, &r);
-        const float df[3] = {(float)d.x, (float)d.y, (float)d.z};
-        if (!bvh_.blocked(pf, df, 0, (float)r * 0.9999f, blocks_.data())) ++came;
-      }
-      const double e = lights_[li]->lumens / parts * all * came / cnt * 1e6;
-      for (int k = 0; k < 3; ++k) light[k] += (float)e * gain * lightRgb[li][k];
-    }
-    for (int k = 0; k < 3; ++k) out[k] = col[k] * light[k];
+    surface(bvh_, normals_, hit, o, selected[hit.tri] ? kSelectedRgb : color_[hit.tri], jitter, out);
+  };
+
+  auto shade = [&](float px, float py, float jitter, float out[4]) {
+    double sx = px * vw.width / j.w, sy = py * vw.height / j.h;
+    V3 o = R * (sx - vw.m[3]) + U * (sy - vw.m[7]) + D * (startD - vw.m[11]);
+    const float of[3] = {(float)o.x, (float)o.y, (float)o.z};
+    float best = far;
+    solid(o, of, jitter, best, out);
+    Bvh::Hit hit;
+    if (!veil_.bvh.nearest(of, dir, 0, best, &hit)) return;
+    float c[3];
+    surface(veil_.bvh, veil_.normals, hit, o, veilSelected[hit.tri] ? kSelectedRgb : veil_.color[hit.tri], jitter, c);
+    for (int k = 0; k < 3; ++k) out[k] = out[k] * (1 - kVeil) + std::min(c[k], 1.0f) * kVeil;
+    out[3] = out[3] * (1 - kVeil) + kVeil;
   };
 
   parallelFor((j.h + 7) / 8, [&](int band) {
