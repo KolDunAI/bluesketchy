@@ -1830,6 +1830,80 @@ TEST_CASE("3d: fillet where a leaning post meets a ring") {
   bs_doc_close(d);
 }
 
+#if defined(_WIN32)
+// The arc where the leaning part of a post starts from the upright one: OCCT reads
+// through a null pointer there, which used to end the whole process.
+TEST_CASE("3d: a null access inside OCCT's fillet does not end the program") {
+  if (!bs_has_3d()) return;
+  bs_doc* d = bs_doc_new(nullptr);
+  // All circles in one sketch: the post's outline is then cut where the ring crosses it.
+  int64_t flat, lean, ring, inner, post, line[3];
+  bs_sketch* sk;
+  REQUIRE(bs_feature_add(d, "sketch", R"({"plane":"origin/xy"})", &flat) == BS_OK);
+  REQUIRE(bs_sketch_open(d, flat, &sk) == BS_OK);
+  REQUIRE(bs_sk_add_circle(sk, 0, 0, 27.5, &ring) == BS_OK);
+  REQUIRE(bs_sk_add_circle(sk, 0, 0, 25, &inner) == BS_OK);
+  REQUIRE(bs_sk_add_circle(sk, 0, 28.1, 3.1, &post) == BS_OK);
+  REQUIRE(bs_sketch_close(sk, 1) == BS_OK);
+  REQUIRE(bs_feature_add(d, "sketch", R"({"plane":"origin/yz"})", &lean) == BS_OK);
+  REQUIRE(bs_sketch_open(d, lean, &sk) == BS_OK);
+  REQUIRE(bs_sk_add_line(sk, 28.1, 0, 28.1 + 8 * std::tan(10 * M_PI / 180), 8, line) == BS_OK);
+  REQUIRE(bs_sketch_close(sk, 1) == BS_OK);
+  char* pj;
+  REQUIRE(bs_doc_sketch_profiles_json(d, flat, &pj) == BS_OK);
+  std::vector<std::string> base, posts;  // ring and post; the post alone
+  for (auto& q : take(pj)) {
+    std::string id = q["id"].get<std::string>();
+    if (id.find(std::to_string(post) + "+") != std::string::npos) posts.push_back(id);
+    if (id.find(":" + std::to_string(inner) + "+") == std::string::npos) base.push_back(id);
+  }
+  REQUIRE(posts.size() == 2);
+  REQUIRE(base.size() == 3);
+  auto add = [&](const char* type, const json& p) {
+    int64_t id;
+    REQUIRE(bs_feature_add(d, type, p.dump().c_str(), &id) == BS_OK);
+    return status(settle(d), id);
+  };
+  CHECK(add("extrude", {{"profiles", base}, {"distance", "-0.8"}, {"operation", "new"}})["status"] == "ok");
+  CHECK(add("extrude", {{"profiles", posts},
+                        {"distance", "10"},
+                        {"operation", "join"},
+                        {"direction_ref", "sketch:" + std::to_string(lean) + "/" + std::to_string(line[0])}})["status"] == "ok");
+  std::set<std::string> foot;
+  {
+    SceneView sv(d);
+    REQUIRE(sv.bodies() == 1);
+    auto m = sv.body(0);
+    std::map<std::string, bool> on;
+    for (int i = 0; i < m.n_edge_segments; ++i) {
+      const float* v = m.edge_positions + 6 * i;
+      bool& ok = on.emplace(bs_scene_edge_ref(sv.s, 0, m.seg_edge[i]), true).first->second;
+      for (const float* q : {v, v + 3})
+        ok &= std::abs(q[2]) < 1e-3 && std::abs(std::hypot(q[0], q[1] - 28.1) - 3.1) < 0.02 &&
+              std::hypot(q[0], q[1]) > 27.45;
+    }
+    for (auto& [ref, ok] : on)
+      if (ok) foot.insert(ref);
+  }
+  REQUIRE(foot.size() == 1);
+  for (const char* r : {"0.5", "2.3"}) {
+    json f = add("fillet", {{"edges", foot}, {"radius", r}});
+    // Rounded another way or refused with a reason; either way there is still a body.
+    INFO(f.dump());
+    if (f["status"] != "ok") {
+      CHECK(f["status"] == "error");
+      CHECK(f["message"].is_string());
+    }
+    CHECK(SceneView(d).bodies() == 1);
+    REQUIRE(bs_feature_delete(d, f["id"].get<int64_t>()) == BS_OK);
+    settle(d);
+  }
+  // The kernel still works after the fault.
+  CHECK(add("primitive", {{"shape", "box"}, {"width", "5"}, {"length", "5"}, {"height", "5"}})["status"] == "ok");
+  bs_doc_close(d);
+}
+#endif
+
 namespace {
 std::vector<std::pair<std::string, std::string>> unzip(const uint8_t* d, size_t n) {
   std::vector<std::pair<std::string, std::string>> out;

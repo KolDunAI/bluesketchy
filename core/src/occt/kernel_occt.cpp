@@ -132,6 +132,12 @@
 #include "util/upath.h"
 
 #if defined(_WIN32)
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  define WIN32_LEAN_AND_MEAN
+#  include <excpt.h>
+#  include <windows.h>
 #  define BS_OCCT_EXPORT __declspec(dllexport)
 #else
 #  define BS_OCCT_EXPORT __attribute__((visibility("default")))
@@ -1824,6 +1830,37 @@ class OcctKernel final : public Kernel {
     return std::abs(g1.Mass() - g0.Mass()) <= most + 1e-5 * std::abs(g0.Mass());
   }
 
+  // mk.Build(); false if OCCT read through a null pointer on the way (it does so where
+  // a blend ends at a vertex it can't sort out, ChFi3d_Builder::PerformIntersectionAtEnd).
+  // Only on Windows; elsewhere such a fault still ends the process. mk stays
+  // destructible, its result must not be used.
+  template <class Mk>
+  static bool buildGuarded(Mk& mk) {
+#if defined(_MSC_VER)
+    return callGuarded([](void* p) { static_cast<Mk*>(p)->Build(); }, &mk);
+#else
+    mk.Build();
+    return true;
+#endif
+  }
+#if defined(_MSC_VER)
+  // Apart from the template: a function with __try can't hold objects with destructors.
+  // Anything but a null access (C++ exceptions, wild pointers) is passed on.
+  static bool callGuarded(void (*fn)(void*), void* arg) {
+    __try {
+      fn(arg);
+      return true;
+    } __except (nullAccess(GetExceptionInformation()) ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+      return false;
+    }
+  }
+  static bool nullAccess(const EXCEPTION_POINTERS* x) {
+    const EXCEPTION_RECORD* r = x->ExceptionRecord;
+    return r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->NumberParameters >= 2 &&
+           r->ExceptionInformation[1] < 0x10000;  // the first 64 KB are never mapped
+  }
+#endif
+
   // One OCCT blend over `edges` of `body`; null if OCCT gives up or the result is broken.
   ShapeP occtBlend(const ShapeP& body, const std::vector<int>& edges, double v, bool fil, const std::string& tag,
                    const std::vector<std::string>* names) {
@@ -1834,7 +1871,7 @@ class OcctKernel final : public Kernel {
       if (fil) {
         BRepFilletAPI_MakeFillet mf(S(body));
         for (int e : edges) mf.Add(v, TopoDS::Edge(map(e + 1)));
-        mf.Build();
+        if (!buildGuarded(mf)) return nullptr;
         if (!mf.IsDone() || !solidOk(mf.Shape()) || vertexTolerance(mf.Shape()) > tol ||
             !blendSane(body, mf, v, true))
           return nullptr;
@@ -1845,7 +1882,7 @@ class OcctKernel final : public Kernel {
       }
       BRepFilletAPI_MakeChamfer mc(S(body));
       for (int e : edges) mc.Add(v, TopoDS::Edge(map(e + 1)));
-      mc.Build();
+      if (!buildGuarded(mc)) return nullptr;
       if (!mc.IsDone() || !solidOk(mc.Shape()) || vertexTolerance(mc.Shape()) > tol ||
           !blendSane(body, mc, v, false))
         return nullptr;
