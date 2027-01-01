@@ -1,129 +1,9 @@
+import 'package:glass_ui/glass_ui.dart' as ui;
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/palette.dart';
-import 'glass.dart';
 import 'bs_icons.dart';
 
-/// Стеклянный диалог вместо AlertDialog / SimpleDialog: размытая подложка,
-/// «solid»-стекло, заголовок и кнопки закреплены, содержимое прокручивается,
-/// когда не помещается (маленький экран, открытая клавиатура).
-class GlassDialog extends StatelessWidget {
-  const GlassDialog({
-    super.key,
-    this.title,
-    this.content,
-    this.children,
-    this.actions,
-    this.contentPadding,
-    this.insetPadding,
-    this.maxWidth = 460,
-    this.scrollable = true,
-    // совместимость с AlertDialog: игнорируются
-    this.backgroundColor,
-  });
-
-  final Widget? title;
-  final Widget? content;
-
-  /// Как у SimpleDialog: список пунктов.
-  final List<Widget>? children;
-  final List<Widget>? actions;
-  final EdgeInsetsGeometry? contentPadding;
-  final EdgeInsets? insetPadding;
-  final double maxWidth;
-  final bool scrollable;
-  final Color? backgroundColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = GlassScope.paletteOf(context);
-    final mq = MediaQuery.of(context);
-    final inset =
-        insetPadding ??
-        const EdgeInsets.symmetric(horizontal: 20, vertical: 24);
-    final textStyle = TextStyle(color: p.text, fontSize: 14, height: 1.35);
-    Widget body = DefaultTextStyle.merge(
-      style: textStyle,
-      child: Padding(
-        padding: contentPadding ?? const EdgeInsets.fromLTRB(20, 8, 20, 8),
-        child:
-            content ??
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children ?? const [],
-            ),
-      ),
-    );
-    if (scrollable)
-      body = Flexible(
-        child: Scrollbar(child: SingleChildScrollView(child: body)),
-      );
-    return AnimatedPadding(
-      padding: mq.viewInsets + inset,
-      duration: const Duration(milliseconds: 100),
-      curve: Curves.decelerate,
-      child: MediaQuery.removeViewInsets(
-        removeLeft: true,
-        removeTop: true,
-        removeRight: true,
-        removeBottom: true,
-        context: context,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: 260, maxWidth: maxWidth),
-            child: Material(
-              type: MaterialType.transparency,
-              // Один фильтр на весь диалог (σ18): solid-карточка сама
-              // подложку не блюрит (заливка ≈90 %), а постоянный блюр
-              // под каждой панелью стоил слишком дорого.
-              child: GlassBackdrop(
-                borderRadius: BorderRadius.circular(Dims.cardRadius),
-                sigma: Dims.blurDialog,
-                child: GlassCard(
-                  solid: true,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: IconTheme.merge(
-                    data: IconThemeData(color: p.text),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (title != null)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-                            child: DefaultTextStyle.merge(
-                              style: TextStyle(
-                                color: p.text,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              child: title!,
-                            ),
-                          ),
-                        body,
-                        if (actions != null && actions!.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                            child: Wrap(
-                              alignment: WrapAlignment.end,
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: actions!,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+export 'package:glass_ui/glass_ui.dart' show GlassDialog;
 
 /// Пункт стеклянного меню.
 class GlassMenuItem<T> {
@@ -155,142 +35,27 @@ class GlassMenuItem<T> {
   final bool checked;
 }
 
-/// Стеклянное всплывающее меню у точки [global] (вместо showMenu):
-/// прокручивается, если пунктов больше, чем помещается.
+/// Стеклянное меню библиотеки у точки [global] со значками [BsIcon].
 Future<T?> showGlassMenu<T>(
   BuildContext context,
   Offset global,
   List<GlassMenuItem<T>> items, {
   double width = 248,
-}) {
-  final palette = GlassScope.paletteOf(context);
-  final light = GlassScope.lightOf(context);
-  return showGeneralDialog<T>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: 'Закрыть меню',
-    barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 120),
-    pageBuilder: (ctx, a1, a2) {
-      final size = MediaQuery.of(ctx).size;
-      final pad = MediaQuery.of(ctx).padding;
-      const rowH = 44.0;
-      final want = items.length * rowH + 16;
-      final maxH = (size.height - pad.vertical - 24).clamp(120.0, 560.0);
-      final h = want.clamp(0.0, maxH);
-      var x = global.dx;
-      var y = global.dy;
-      if (x + width > size.width - 8) x = size.width - 8 - width;
-      if (y + h > size.height - pad.bottom - 8)
-        y = size.height - pad.bottom - 8 - h;
-      x = x.clamp(8.0, size.width);
-      y = y.clamp(pad.top + 8, size.height);
-      return GlassScope(
-        palette: palette,
-        light: light,
-        child: Stack(
-          children: [
-            Positioned(
-              left: x,
-              top: y,
-              width: width,
-              height: h,
-              child: Material(
-                type: MaterialType.transparency,
-                // Один фильтр на время жизни меню (σ18, см. GlassDialog).
-                child: GlassBackdrop(
-                  borderRadius: BorderRadius.circular(18),
-                  sigma: Dims.blurDialog,
-                  child: GlassCard(
-                    solid: true,
-                    radius: 18,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Scrollbar(
-                      child: ListView(
-                        padding: EdgeInsets.zero,
-                        shrinkWrap: true,
-                        children: [
-                          for (final it in items)
-                            _GlassMenuRow<T>(item: it, height: rowH),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    },
-    transitionBuilder: (ctx, a, _, child) => FadeTransition(
-      opacity: CurvedAnimation(parent: a, curve: Curves.easeOut),
-      child: ScaleTransition(
-        scale: Tween(begin: 0.96, end: 1.0).animate(a),
-        alignment: Alignment.topLeft,
-        child: child,
-      ),
-    ),
-  );
-}
+}) => ui.showGlassMenu<T>(context, global, [
+  for (final it in items)
+    it.value == null
+        ? ui.GlassMenuItem<T>.header(it.label, iconBuilder: _icon(it.icon))
+        : ui.GlassMenuItem<T>(
+            value: it.value,
+            label: it.label,
+            iconBuilder: _icon(it.icon),
+            checkIcon: _icon(BsIcons.apply),
+            danger: it.danger,
+            enabled: it.enabled,
+            checked: it.checked,
+          ),
+], width: width);
 
-class _GlassMenuRow<T> extends StatelessWidget {
-  const _GlassMenuRow({required this.item, required this.height});
-  final GlassMenuItem<T> item;
-  final double height;
-
-  static const danger = Color(0xFFE5534B);
-
-  @override
-  Widget build(BuildContext context) {
-    final p = GlassScope.paletteOf(context);
-    final header = item.value == null;
-    final color = !item.enabled && !header
-        ? p.textMuted.withValues(alpha: 0.5)
-        : item.danger
-        ? danger
-        : p.text;
-    final row = SizedBox(
-      height: height,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(
-          children: [
-            if (item.icon != null) ...[
-              BsIconView(item.icon!, size: 18, color: color),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
-              child: Text(
-                item.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 14,
-                  fontWeight: header || item.danger
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                ),
-              ),
-            ),
-            if (item.checked) BsIconView(BsIcons.apply, size: 18, color: p.accent),
-          ],
-        ),
-      ),
-    );
-    if (header) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          row,
-          Divider(height: 1, color: p.glassBorder),
-        ],
-      );
-    }
-    return InkWell(
-      onTap: item.enabled ? () => Navigator.of(context).pop(item.value) : null,
-      child: row,
-    );
-  }
-}
+ui.GlassIconBuilder? _icon(BsIcon? icon) => icon == null
+    ? null
+    : (size, color) => BsIconView(icon, size: size, color: color);

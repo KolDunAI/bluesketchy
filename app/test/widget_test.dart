@@ -32,7 +32,7 @@ Widget host(
   AppSettings s, {
   Brightness b = Brightness.light,
 }) {
-  final p = b == Brightness.light ? GlassPalette.light : GlassPalette.dark;
+  final p = b == Brightness.light ? BsPalette.light : BsPalette.dark;
   return MaterialApp(
     theme: buildTheme(p),
     home: GlassScope(
@@ -406,9 +406,9 @@ void main() {
     final cam = ValueNotifier(Camera.iso);
     await t.pumpWidget(
       MaterialApp(
-        theme: buildTheme(GlassPalette.dark),
+        theme: buildTheme(BsPalette.dark),
         home: GlassScope(
-          palette: GlassPalette.dark,
+          palette: BsPalette.dark,
           child: SizedBox(
             width: 400,
             height: 300,
@@ -449,7 +449,7 @@ void main() {
     Widget box(double w) => MaterialApp(
       home: Scaffold(
         body: GlassScope(
-          palette: GlassPalette.dark,
+          palette: BsPalette.dark,
           child: Center(
             child: SizedBox(
               width: w,
@@ -520,7 +520,7 @@ void main() {
     final c = newEditor();
     final s = AppSettings.memory();
     var closed = false;
-    final p = GlassPalette.dark;
+    final p = BsPalette.dark;
     await t.pumpWidget(
       MaterialApp(
         theme: buildTheme(p),
@@ -756,9 +756,9 @@ void main() {
       expect(c.commitOperation(), isTrue);
       await t.pumpWidget(
         MaterialApp(
-          theme: buildTheme(GlassPalette.light),
+          theme: buildTheme(BsPalette.light),
           home: GlassScope(
-            palette: GlassPalette.light,
+            palette: BsPalette.light,
             child: DrawingScreen(doc: c.doc, title: 'Тест'),
           ),
         ),

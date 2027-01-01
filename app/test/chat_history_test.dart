@@ -154,9 +154,9 @@ void main() {
           key: key,
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: buildTheme(GlassPalette.light),
+            theme: buildTheme(BsPalette.light),
             home: GlassScope(
-              palette: GlassPalette.light,
+              palette: BsPalette.light,
               light: true,
               child: EditorScreen(controller: c, settings: settings, agent: a, onClose: () {}, onExport: (_) {}),
             ),

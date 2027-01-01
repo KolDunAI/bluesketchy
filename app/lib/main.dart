@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:glass_ui/glass_ui.dart' show GlassLight;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -15,6 +16,12 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _hideStatusBar();
   final settings = await AppSettings.load();
+  // блики на кнопках идут за наклоном телефона; в лёгком режиме их нет
+  void tilt() => settings.lightMode
+      ? GlassLight.instance.disableTilt()
+      : GlassLight.instance.enableTilt();
+  tilt();
+  settings.addListener(tilt);
 
   FileStore store;
   String dir;

@@ -34,6 +34,9 @@ dependencies:
   # чат с агентом по ключу API (своя библиотека)
   openai_agent_chat:
     path: ../packages/openai_agent_chat
+  # стекло: копия репозитория flutter-liquid_glass (свою правку — туда же)
+  glass_ui:
+    path: ../packages/glass_ui
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
