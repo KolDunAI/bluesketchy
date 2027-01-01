@@ -305,6 +305,8 @@ overlap when content wraps:
 - **Narrow (<600)**: right panel disappears → horizontal
   `AdaptivePanel` strip above the timeline; operation panel becomes
   a bottom sheet capped at 60% height; browser nearly full-width.
+  While picking on the model the op panel collapses to a strip (`EditorController.opCompact`,
+  `_CompactPick`): current field, other fields, sketch areas; "Параметры" brings it back.
 - Transient centres: hint pill, DOF counter, message plate, export
   progress card; `NumericPad` and context (object) menus anchor to
   the object/point.
