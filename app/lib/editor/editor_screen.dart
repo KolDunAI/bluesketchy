@@ -2057,13 +2057,9 @@ class _Hint extends StatelessWidget {
     final p = GlassScope.paletteOf(context);
     return AnimatedSwitcher(
       duration: Motion.micro,
-      child: Container(
+      child: GlassPlate(
         key: ValueKey(text),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: p.glassFill,
-          borderRadius: BorderRadius.circular(16),
-        ),
         child: Text(
           text,
           style: TextStyle(
@@ -2082,7 +2078,6 @@ class _DofCounter extends StatelessWidget {
   final EditorController c;
   @override
   Widget build(BuildContext context) {
-    final p = GlassScope.paletteOf(context);
     final dof = c.sketch.dof;
     final full = dof == 0 && c.sketch.entities.isNotEmpty;
     final color = full ? BlueprintColors.line : BlueprintColors.underDefined;
@@ -2104,14 +2099,9 @@ class _DofCounter extends StatelessWidget {
               );
             c.tapSelect(const Vec2(1e9, 1e9), 0, additive: true);
           },
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 40),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: p.glassFill,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: p.glassBorder),
-            ),
+          child: GlassPlate(
+            minHeight: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
