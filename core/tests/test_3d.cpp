@@ -1808,6 +1808,12 @@ TEST_CASE("3d: fillet where a leaning post meets a ring") {
   int64_t f1 = fillet(wall, "2");
   double v1 = volume();
   CHECK(v1 - v0 == doctest::Approx(2.83).epsilon(0.05));
+  // The joint cuts the wall edge in two; either piece alone rounds the whole side.
+  for (auto& one : wall) {
+    REQUIRE(bs_feature_delete(d, f1) == BS_OK);
+    f1 = fillet({one}, "2");
+    CHECK_MESSAGE(volume() == doctest::Approx(v1).epsilon(1e-5), one);
+  }
   // The ledge is 0.7 wide at its narrowest, the ball rests on its inner edge.
   // This one also passes over the end of the first fillet.
   int64_t f2 = fillet(top, "3");
@@ -1827,6 +1833,92 @@ TEST_CASE("3d: fillet where a leaning post meets a ring") {
   CHECK(status(settle(d), big)["status"] == "error");
   CHECK(volume() == doctest::Approx(v3).epsilon(1e-4));
   bs_set_event_callback(nullptr, nullptr);
+  bs_doc_close(d);
+}
+
+// A wall edge cut in two where a post starts to lean: OCCT can't round one piece
+// alone, and the other is the only way to go on, so either piece is enough.
+TEST_CASE("3d: one piece of a cut edge rounds the whole side") {
+  if (!bs_has_3d()) return;
+  bs_doc* d = bs_doc_new(nullptr);
+  int64_t flat, lean, ring, inner, post, line[3];
+  bs_sketch* sk;
+  REQUIRE(bs_feature_add(d, "sketch", R"({"plane":"origin/xy"})", &flat) == BS_OK);
+  REQUIRE(bs_sketch_open(d, flat, &sk) == BS_OK);
+  REQUIRE(bs_sk_add_circle(sk, 0, 0, 27.5, &ring) == BS_OK);
+  REQUIRE(bs_sk_add_circle(sk, 0, 0, 25, &inner) == BS_OK);
+  REQUIRE(bs_sk_add_circle(sk, 0, 28.1, 3.1, &post) == BS_OK);
+  REQUIRE(bs_sketch_close(sk, 1) == BS_OK);
+  REQUIRE(bs_feature_add(d, "sketch", R"({"plane":"origin/yz"})", &lean) == BS_OK);
+  REQUIRE(bs_sketch_open(d, lean, &sk) == BS_OK);
+  REQUIRE(bs_sk_add_line(sk, 28.1, 0, 28.1 + 8 * std::tan(10 * M_PI / 180), 8, line) == BS_OK);
+  REQUIRE(bs_sketch_close(sk, 1) == BS_OK);
+  char* pj;
+  REQUIRE(bs_doc_sketch_profiles_json(d, flat, &pj) == BS_OK);
+  std::vector<std::string> base, posts, rings;
+  for (auto& q : take(pj)) {
+    std::string id = q["id"].get<std::string>();
+    if (id.find(std::to_string(post) + "+") != std::string::npos) posts.push_back(id);
+    if (id.find(":" + std::to_string(ring) + "+") != std::string::npos) rings.push_back(id);
+    if (id.find(":" + std::to_string(inner) + "+") == std::string::npos) base.push_back(id);
+  }
+  REQUIRE(posts.size() == 2);
+  REQUIRE(rings.size() == 2);
+  REQUIRE(base.size() == 3);
+  auto add = [&](const char* type, const json& p) {
+    int64_t id;
+    REQUIRE(bs_feature_add(d, type, p.dump().c_str(), &id) == BS_OK);
+    return status(settle(d), id);
+  };
+  CHECK(add("extrude", {{"profiles", base}, {"distance", "-0.8"}, {"operation", "new"}})["status"] == "ok");
+  CHECK(add("extrude", {{"profiles", posts},
+                        {"distance", "10"},
+                        {"operation", "join"},
+                        {"direction_ref", "sketch:" + std::to_string(lean) + "/" + std::to_string(line[0])}})["status"] == "ok");
+  CHECK(add("extrude", {{"profiles", rings}, {"distance", "4"}, {"operation", "join"}})["status"] == "ok");
+  // The two pieces at x > 0: below the plane of the sketch and above it.
+  std::vector<std::string> wall;
+  {
+    SceneView sv(d);
+    REQUIRE(sv.bodies() == 1);
+    auto m = sv.body(0);
+    std::map<std::string, bool> on;
+    for (int i = 0; i < m.n_edge_segments; ++i) {
+      const float* v = m.edge_positions + 6 * i;
+      bool& ok = on.emplace(bs_scene_edge_ref(sv.s, 0, m.seg_edge[i]), true).first->second;
+      ok &= std::abs(v[2] - v[5]) > 1e-3;
+      for (const float* q : {v, v + 3}) ok &= q[0] > 2 && std::abs(std::hypot(q[0], q[1]) - 27.5) < 0.02;
+    }
+    for (auto& [ref, ok] : on)
+      if (ok) wall.push_back(ref);
+  }
+  REQUIRE(wall.size() == 2);
+  auto rounded = [&](const std::vector<std::string>& edges, const char* r) {
+    json f = add("fillet", {{"edges", edges}, {"radius", r}});
+    CHECK_MESSAGE(f["status"] == "ok", f.dump());
+    double top = -1e9, low = 1e9;  // height of the rounded faces
+    {
+      SceneView sv(d);
+      auto m = sv.body(0);
+      for (int t = 0; t < m.n_triangles; ++t) {
+        std::string ref = bs_scene_face_ref(sv.s, 0, m.tri_face[t]);
+        if (ref.find(".r:") == std::string::npos) continue;
+        for (int k = 0; k < 3; ++k) {
+          double z = m.positions[3 * m.indices[3 * t + k] + 2];
+          top = std::max(top, z), low = std::min(low, z);
+        }
+      }
+    }
+    REQUIRE(bs_feature_delete(d, f["id"].get<int64_t>()) == BS_OK);
+    settle(d);
+    return std::make_pair(low, top);
+  };
+  for (const char* r : {"0.5", "2.3"})
+    for (auto& edges : {std::vector<std::string>{wall[0]}, std::vector<std::string>{wall[1]}, wall}) {
+      auto [low, top] = rounded(edges, r);
+      CHECK(low == doctest::Approx(-0.8).epsilon(0.01));
+      CHECK(top == doctest::Approx(4).epsilon(0.01));
+    }
   bs_doc_close(d);
 }
 
