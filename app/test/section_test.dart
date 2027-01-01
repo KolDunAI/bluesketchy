@@ -324,7 +324,7 @@ void main() {
       }
       c.mode = EditorMode.model;
 
-      final pal = bright == Brightness.light ? GlassPalette.light : GlassPalette.dark;
+      final pal = bright == Brightness.light ? BsPalette.light : BsPalette.dark;
       final th = buildTheme(pal);
       final key = GlobalKey();
       await t.pumpWidget(
