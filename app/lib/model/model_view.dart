@@ -205,8 +205,7 @@ class Camera {
 /// Тело модели, которое закрывает то, что за ним: не
 /// предпросмотр и не поддержка печати.
 bool _isSolid(BodyMesh b) =>
-    b.flags &
-        (BodyFlags.preview | BodyFlags.previewCut | BodyFlags.support) ==
+    b.flags & (BodyFlags.preview | BodyFlags.previewCut | BodyFlags.support) ==
     0;
 
 /// Что лежит под точкой экрана: ближайшее видимое ребро в радиусе [radius],
@@ -1244,10 +1243,12 @@ class ModelViewState extends State<ModelView> {
                               widget.display == ModelDisplay.drawing;
                           // тяжёлая модель при вращении: рёбра рисует
                           // видеокарта прямо в картинке граней
+                          final edges = widget.display.hasEdges;
                           final gpuEdges =
                               gpu &&
                               _moving &&
-                              widget.display.hasEdges &&
+                              (edges ||
+                                  picks.any((x) => x.kind == PickKind.edge)) &&
                               (widget.lightMode || _heavy(widget.scene));
                           final k = FaceKey(
                             scene,
@@ -1256,21 +1257,29 @@ class ModelViewState extends State<ModelView> {
                             res,
                             picks,
                             edges: gpuEdges
-                                ? GpuEdgeStyle(
-                                    color: Colors.white.withValues(alpha: 0.95),
-                                    selected: BlueprintColors.selected,
-                                    smooth: Colors.white.withValues(
-                                      alpha: _kSmoothAlpha,
-                                    ),
-                                    smoothWidth: _kSmoothWidth,
-                                    hidden:
-                                        widget.showHiddenEdges ||
-                                            (widget.display !=
-                                                    ModelDisplay.shaded &&
-                                                widget.display.hasEdges)
-                                        ? Colors.white.withValues(alpha: 0.5)
-                                        : null,
-                                  )
+                                ? !edges
+                                      ? const GpuEdgeStyle.onlySelected(
+                                          BlueprintColors.selected,
+                                        )
+                                      : GpuEdgeStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.95,
+                                          ),
+                                          selected: BlueprintColors.selected,
+                                          smooth: Colors.white.withValues(
+                                            alpha: _kSmoothAlpha,
+                                          ),
+                                          smoothWidth: _kSmoothWidth,
+                                          hidden:
+                                              widget.showHiddenEdges ||
+                                                  (widget.display !=
+                                                          ModelDisplay.shaded &&
+                                                      widget.display.hasEdges)
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.5,
+                                                )
+                                              : null,
+                                        )
                                 : null,
                             drawingFill: drawing
                                 ? BlueprintColors.forBrightness(
@@ -1314,8 +1323,7 @@ class ModelViewState extends State<ModelView> {
                             // пока не готова новая: вид не мигает
                             faces = li;
                             drawCam = li.key.camera;
-                          } else
-                          if (f != null &&
+                          } else if (f != null &&
                               identical(f.key.scene, scene) &&
                               f.key.size == _size &&
                               listEquals(f.key.picks, picks) &&
@@ -1333,9 +1341,8 @@ class ModelViewState extends State<ModelView> {
                             focusPlane: widget.focusPlane,
                             showHiddenEdges:
                                 widget.showHiddenEdges ||
-                                (widget.display !=
-                                                    ModelDisplay.shaded &&
-                                                widget.display.hasEdges),
+                                (widget.display != ModelDisplay.shaded &&
+                                    widget.display.hasEdges),
                             drawing: widget.display == ModelDisplay.drawing,
                             edges: widget.display.hasEdges,
                             lit: lit && identical(faces, _lit.image),
@@ -1438,7 +1445,7 @@ class ScenePainter extends CustomPainter {
   final int? selectedLight;
   final bool lit;
 
-  /// Рёбра тел и очерк (режим «Без рёбер» — нет).
+  /// Рёбра тел и очерк; false (режим «Без рёбер») — только выбранные рёбра.
   final bool edges;
 
   /// Режим «чертёж»: фон листа, белые линии.
@@ -1579,9 +1586,15 @@ class ScenePainter extends CustomPainter {
     }
     // рёбра — после всех заливок, с проверкой глубины: невидимые не рисуем
     final zb = coarse ? null : _DepthBuffer.of(s, camera, center, size, view);
-    if (!coarse && edges) {
+    if (!coarse) {
       for (final b in s.bodies) {
-        if (!support(b)) _paintEdges(canvas, center, b, zb!, view);
+        if (support(b)) continue;
+        if (edges) {
+          _paintEdges(canvas, center, b, zb!, view);
+        } else {
+          // без рёбер видно только выбранные
+          _paintSelectedEdges(canvas, _selectedEdgeParts(b, center, zb!));
+        }
       }
     }
     _paintImages(canvas, center, s, front: true);
@@ -1695,8 +1708,9 @@ class ScenePainter extends CustomPainter {
         x[2] * y[0] - x[0] * y[2],
         x[0] * y[1] - x[1] * y[0],
       ];
-      final side =
-          n[0] * view[0] + n[1] * view[1] + n[2] * view[2] >= 0 ? 1.0 : -1.0;
+      final side = n[0] * view[0] + n[1] * view[1] + n[2] * view[2] >= 0
+          ? 1.0
+          : -1.0;
       var ahead = false; // все тела — по ту сторону от зрителя
       if (s != null && s.bodies.isNotEmpty) {
         final b = _boundsOf(s);
@@ -2224,6 +2238,31 @@ class ScenePainter extends CustomPainter {
     );
   }
 
+  Set<int> _pickedEdges(BodyMesh b) => {
+    for (final p in picks)
+      if (p.kind == PickKind.edge && p.bodyId == b.bodyId) p.index,
+  };
+
+  /// Видимые части выбранных рёбер тела.
+  List<Offset> _selectedEdgeParts(BodyMesh b, Offset center, _DepthBuffer zb) {
+    final out = <Offset>[];
+    if (b.flags & (BodyFlags.preview | BodyFlags.previewCut) != 0) return out;
+    final sel = _pickedEdges(b);
+    if (sel.isEmpty) return out;
+    final e = b.edgePositions;
+    for (var seg = 0; seg < b.segEdge.length && seg * 6 + 5 < e.length; seg++) {
+      if (!sel.contains(b.segEdge[seg])) continue;
+      final i = seg * 6;
+      zb.visibleParts(
+        camera.project(e[i], e[i + 1], e[i + 2], center),
+        camera.project(e[i + 3], e[i + 4], e[i + 5], center),
+        out,
+        zb.edgeIncident(b, seg),
+      );
+    }
+    return out;
+  }
+
   void _paintEdges(
     Canvas canvas,
     Offset center,
@@ -2234,12 +2273,7 @@ class ScenePainter extends CustomPainter {
     final preview = b.flags & (BodyFlags.preview | BodyFlags.previewCut) != 0;
     // у тела предпросмотра тот же bodyId, но своя нумерация рёбер: выбор
     // подсвечиваем только на исходном теле, иначе загораются чужие рёбра
-    final selEdges = preview
-        ? const <int>{}
-        : {
-            for (final p in picks)
-              if (p.kind == PickKind.edge && p.bodyId == b.bodyId) p.index,
-          };
+    final selEdges = preview ? const <int>{} : _pickedEdges(b);
     final edges = <Offset>[];
     final sel = <Offset>[];
     final hidden = <Offset>[];
@@ -2299,16 +2333,7 @@ class ScenePainter extends CustomPainter {
           ..strokeWidth = _kSmoothWidth,
       );
     }
-    if (sel.isNotEmpty) {
-      canvas.drawPoints(
-        ui.PointMode.lines,
-        sel,
-        Paint()
-          ..color = BlueprintColors.selected
-          ..strokeWidth = 3.5
-          ..strokeCap = StrokeCap.round,
-      );
-    }
+    _paintSelectedEdges(canvas, sel);
     canvas.drawPoints(
       ui.PointMode.lines,
       edges,
@@ -2361,16 +2386,19 @@ class ScenePainter extends CustomPainter {
         ..color = Colors.white.withValues(alpha: 0.4)
         ..strokeWidth = 1,
     );
-    if (sel.isNotEmpty) {
-      canvas.drawPoints(
-        ui.PointMode.lines,
-        sel,
-        Paint()
-          ..color = BlueprintColors.selected
-          ..strokeWidth = 3.5
-          ..strokeCap = StrokeCap.round,
-      );
-    }
+    _paintSelectedEdges(canvas, sel);
+  }
+
+  void _paintSelectedEdges(Canvas canvas, List<Offset> parts) {
+    if (parts.isEmpty) return;
+    canvas.drawPoints(
+      ui.PointMode.lines,
+      parts,
+      Paint()
+        ..color = BlueprintColors.selected
+        ..strokeWidth = 3.5
+        ..strokeCap = StrokeCap.round,
+    );
   }
 
   @override
@@ -2663,7 +2691,8 @@ void _silhouetteParts(
     final d2 = n[o + 3] * view[0] + n[o + 4] * view[1] + n[o + 5] * view[2];
     // грань, видимая с ребра (d = 0 с точностью до округления), — «задняя»:
     // иначе очерк не проходил ни по одной из её сторон
-    final e1 = 1e-10 * (n[o] * n[o] + n[o + 1] * n[o + 1] + n[o + 2] * n[o + 2]);
+    final e1 =
+        1e-10 * (n[o] * n[o] + n[o + 1] * n[o + 1] + n[o + 2] * n[o + 2]);
     final e2 =
         1e-10 *
         (n[o + 3] * n[o + 3] + n[o + 4] * n[o + 4] + n[o + 5] * n[o + 5]);
@@ -2876,8 +2905,7 @@ class _SilEdges {
     final u = ec / ee;
     var hh = 0.0, turn = 0.0;
     for (var j = 0; j < 3; j++) {
-      final h =
-          p[ic * 3 + j] - p[ia * 3 + j] * (1 - u) - p[ib * 3 + j] * u;
+      final h = p[ic * 3 + j] - p[ia * 3 + j] * (1 - u) - p[ib * 3 + j] * u;
       final m = n[ic * 3 + j] - n[ia * 3 + j] * (1 - u) - n[ib * 3 + j] * u;
       hh += h * h;
       turn += h * m;
@@ -3783,7 +3811,7 @@ Uint8List? gpuRasterFaces(FaceKey k) {
     selected: BlueprintColors.selected,
     fill: k.drawingFill,
     edges: k.edges,
-    silhouettes: _SilEdges.curved,
+    silhouettes: k.edges?.selectedOnly ?? false ? null : _SilEdges.curved,
     smooth: _SilEdges.smooth,
     scale: c.scale,
   );

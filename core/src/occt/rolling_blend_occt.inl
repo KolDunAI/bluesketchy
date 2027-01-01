@@ -290,6 +290,32 @@ class RollingBlend {
     return true;
   }
 
+  // Edges the chosen ones go on along when there is only one way to go: the next
+  // edge keeps the direction, the kind of corner and both sides (a wall cut in two
+  // by a joint or a slight lean). Returns the edges to add, none of them chosen.
+  std::vector<TopoDS_Edge> continuations(const std::vector<TopoDS_Edge>& edges) const {
+    std::vector<TopoDS_Edge> all = edges;
+    for (size_t i = 0; i < all.size(); ++i) {
+      TopoDS_Vertex ends[2];
+      TopExp::Vertices(all[i], ends[0], ends[1]);
+      if (ends[0].IsNull() || ends[1].IsNull() || ends[0].IsSame(ends[1])) continue;
+      for (auto& v : ends) {
+        std::vector<TopoDS_Edge> next;
+        for (TopTools_ListIteratorOfListOfShape it(ve_.FindFromKey(v)); it.More(); it.Next()) {
+          const TopoDS_Edge& e = TopoDS::Edge(it.Value());
+          bool dup = e.IsSame(all[i]) || BRep_Tool::Degenerated(e);
+          for (auto& x : next) dup |= x.IsSame(e);
+          if (!dup && goesOn(all[i], e, v)) next.push_back(e);
+        }
+        if (next.size() != 1) continue;
+        bool known = false;
+        for (auto& x : all) known |= x.IsSame(next[0]);
+        if (!known) all.push_back(next[0]);
+      }
+    }
+    return {all.begin() + edges.size(), all.end()};
+  }
+
   // Edges that go on into each other (bend up to 25 degrees): lists of indices.
   std::vector<std::vector<int>> chains(const std::vector<TopoDS_Edge>& edges) const {
     int n = (int)edges.size();
@@ -353,6 +379,33 @@ class RollingBlend {
             return true;
         }
     return false;
+  }
+
+  // Does b go on from a past their common vertex v: same direction, kind of
+  // corner and faces on both sides (up to a slight turn)?
+  bool goesOn(const TopoDS_Edge& a, const TopoDS_Edge& b, const TopoDS_Vertex& v) const {
+    constexpr double kTurn = 0.44;  // 25 degrees, as in follows()
+    gp_Vec t = awayFrom(a, v), u = awayFrom(b, v);
+    if (t.Magnitude() < 1e-12 || u.Magnitude() < 1e-12 || t.Angle(u) < M_PI - kTurn) return false;
+    int cv = convexity(a);
+    if (cv == 0 || convexity(b) != cv) return false;
+    gp_Pnt p = BRep_Tool::Pnt(v);
+    // Normals of the faces left and right of the way a -> v -> b.
+    auto sides = [&](const TopoDS_Edge& e, gp_Vec way, gp_Vec n[2]) {
+      way.Normalize();
+      TopoDS_Vertex first, last;
+      TopExp::Vertices(e, first, last);
+      bool along = way.Dot(awayFrom(e, v)) > 0 ? first.IsSame(v) : last.IsSame(v);
+      for (auto& f : rbFacesOf(ef_, e)) {
+        gp_Vec m = rbNormalAt(f, p);
+        if (m.Magnitude() < 0.5) return false;
+        bool left = intoFace(e, f, along ? way : way.Reversed(), m).Dot(m.Crossed(way)) > 0;
+        n[left ? 0 : 1] = m;
+      }
+      return n[0].Magnitude() > 0.5 && n[1].Magnitude() > 0.5;
+    };
+    gp_Vec na[2], nb[2];
+    return sides(a, t.Reversed(), na) && sides(b, u, nb) && na[0].Angle(nb[0]) < kTurn && na[1].Angle(nb[1]) < kTurn;
   }
 
   // Direction into face f from its edge e at p (t: tangent of the edge's curve).

@@ -1971,6 +1971,8 @@ class OcctKernel final : public Kernel {
   // by edge; an edge OCCT can't blend is cut (or filled) with the swept corner
   // profile, which runs over neighbouring edges instead of stopping at them.
   // A fillet that fails there too is rolled as a ball along whole chains of edges.
+  // Edges go on along their only continuation (RollingBlend::continuations), so one
+  // piece of a cut edge is enough; if that can't be built, just the chosen ones.
   ShapeP blendRobust(const ShapeP& body, const std::vector<int>& edges, double v, bool fil, const std::string& tag,
                      std::string* err) {
     TopTools_IndexedMapOfShape map;
@@ -1980,6 +1982,27 @@ class OcctKernel final : public Kernel {
         *err = fil ? "Ребро для скругления не найдено" : "Ребро для фаски не найдено";
         return nullptr;
       }
+    std::vector<int> all = edges;
+    try {
+      std::vector<TopoDS_Edge> es;
+      for (int e : edges) es.push_back(TopoDS::Edge(map(e + 1)));
+      for (auto& e : RollingBlend(S(body), v).continuations(es)) all.push_back(map.FindIndex(e) - 1);
+    } catch (const Standard_Failure&) {
+      all = edges;
+    }
+    if (auto r = blendEdges(body, all, v, fil, tag, err)) return r;
+    if (all.size() == edges.size()) return nullptr;
+    std::string why;
+    auto r = blendEdges(body, edges, v, fil, tag, &why);
+    if (r) err->clear();
+    return r;
+  }
+
+  // blendRobust for exactly these edges.
+  ShapeP blendEdges(const ShapeP& body, const std::vector<int>& edges, double v, bool fil, const std::string& tag,
+                    std::string* err) {
+    TopTools_IndexedMapOfShape map;
+    TopExp::MapShapes(S(body), TopAbs_EDGE, map);
     // Near-tangent corners make OCCT fail for one exact size and work a hair
     // beside it (up to 0.1%, far below any manufacturing accuracy).
     static constexpr double kNudge[] = {1, 1 - 1e-4, 1 + 1e-4, 1 - 1e-3, 1 + 1e-3};
