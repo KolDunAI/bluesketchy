@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
 import 'glass.dart';
+import 'bs_icons.dart';
 
 /// Стеклянный диалог вместо AlertDialog / SimpleDialog: размытая подложка,
 /// «solid»-стекло, заголовок и кнопки закреплены, содержимое прокручивается,
@@ -144,7 +145,7 @@ class GlassMenuItem<T> {
 
   final T? value;
   final String label;
-  final IconData? icon;
+  final BsIcon? icon;
 
   /// Красный пункт («Снять выделение», «Удалить»).
   final bool danger;
@@ -256,7 +257,7 @@ class _GlassMenuRow<T> extends StatelessWidget {
         child: Row(
           children: [
             if (item.icon != null) ...[
-              Icon(item.icon, size: 18, color: color),
+              BsIconView(item.icon!, size: 18, color: color),
               const SizedBox(width: 12),
             ],
             Expanded(
@@ -273,7 +274,7 @@ class _GlassMenuRow<T> extends StatelessWidget {
                 ),
               ),
             ),
-            if (item.checked) Icon(Icons.check, size: 18, color: p.accent),
+            if (item.checked) BsIconView(BsIcons.apply, size: 18, color: p.accent),
           ],
         ),
       ),

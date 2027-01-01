@@ -504,7 +504,7 @@ void main() {
       for (final w in t.widgetList<GlassButton>(find.byType(GlassButton)))
         if (w.width != null) w,
     ];
-    final looks = [for (final w in dock) w.glyph ?? w.shape ?? w.icon];
+    final looks = [for (final w in dock) w.glyph ?? w.icon];
     expect(
       looks.toSet().length,
       looks.length,

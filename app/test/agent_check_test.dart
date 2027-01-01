@@ -1,5 +1,6 @@
 // План, проверка объёма и список частых ошибок агентов.
 //   BLUESKETCH_LIB=/path/to/bluesketch.dll flutter test test/agent_check_test.dart
+import 'package:bluesketch/widgets/bs_icons.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -15,6 +16,7 @@ import 'package:bluesketch/theme/palette.dart';
 import 'package:bluesketch/widgets/glass.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'icon_finder.dart';
 
 class _Host implements ModelToolHost {
   _Host(this.core, this.doc);
@@ -315,7 +317,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Скругление падает на острой вершине'), findsOneWidget);
     expect(find.text(kKnownMistakes.first.problem), findsOneWidget);
-    await t.tap(find.byIcon(Icons.delete_outline));
+    await t.tap(findBsIcon(BsIcons.delete));
     await t.pumpAndSettle();
     expect(find.text('Скругление падает на острой вершине'), findsNothing);
     expect(list.own, isEmpty);

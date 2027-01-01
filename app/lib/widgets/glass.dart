@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
-import 'shape_icons.dart';
+import 'bs_icons.dart';
 
 /// Скоуп стекла: палитра «без фона» (гайд 3.3) и лёгкий режим (без размытия,
 /// зерна и теней — план UI, «Слабые устройства»).
@@ -264,7 +264,6 @@ class GlassButton extends StatefulWidget {
     this.autofocus = false,
     this.expand = false,
     this.trailing,
-    this.shape,
     this.onHover,
     this.width,
     this.glyph,
@@ -286,13 +285,10 @@ class GlassButton extends StatefulWidget {
   /// кнопки при приближении указателя.
   final double? width;
 
-  /// Нарисованный значок вместо [icon] (дуга, слот).
-  final ShapeIcon? shape;
-
   /// Наведение мыши или пера (для круговых вариантов инструмента).
   final ValueChanged<bool>? onHover;
 
-  final IconData icon;
+  final BsIcon icon;
   final String tooltip;
   final String? label;
   final VoidCallback? onPressed;
@@ -339,12 +335,7 @@ class _GlassButtonState extends State<GlassButton> {
             ),
           ),
         )
-      : widget.shape == null
-      ? Icon(widget.icon, size: size, color: fg)
-      : CustomPaint(
-          size: Size.square(size),
-          painter: ShapeIconPainter(widget.shape!, fg),
-        );
+      : BsIconView(widget.icon, size: size, color: fg);
 
   static const dangerFill = Color(0xFFB3261E);
   static const dangerBorder = Color(0xFFE5534B);
@@ -679,7 +670,7 @@ class GlassSegmented<T> extends StatelessWidget {
   });
 
   final T value;
-  final List<({T value, IconData icon, String label, bool showLabel})> items;
+  final List<({T value, BsIcon icon, String label, bool showLabel})> items;
   final ValueChanged<T> onChanged;
 
   @override
@@ -731,7 +722,7 @@ class GlassSegmented<T> extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(it.icon, size: 18, color: p.text),
+                          BsIconView(it.icon, size: 18, color: p.text),
                           if (it.showLabel) ...[
                             const SizedBox(width: 6),
                             Flexible(

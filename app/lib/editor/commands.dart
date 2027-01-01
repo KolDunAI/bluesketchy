@@ -1,12 +1,11 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_tabler_icons/flutter_tabler_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core_api.dart';
 import '../model/model_view.dart' show ModelDisplay;
 import '../state/editor_controller.dart';
 import '../state/op_specs.dart';
-import '../widgets/shape_icons.dart';
+import '../widgets/bs_icons.dart';
 
 /// Команда редактора: одна для кнопки, пункта меню, горячей клавиши и окна
 /// со списком клавиш (план UI: «действия общие для кнопок и клавиш»).
@@ -21,7 +20,6 @@ class Command {
     this.active = false,
     this.unavailable,
     this.group = '',
-    this.shape,
     this.glyph,
     this.danger = false,
   });
@@ -32,12 +30,9 @@ class Command {
   /// Разрушительное действие: тёмно-красная кнопка.
   final bool danger;
 
-  /// Нарисованный значок (дуга, слот) вместо [icon].
-  final ShapeIcon? shape;
-
   final String id;
   final String label;
-  final IconData icon;
+  final BsIcon icon;
   final VoidCallback? run;
   final List<SingleActivator> keys;
   final String? keyLabel;
@@ -79,7 +74,7 @@ class CommandGroup {
            for (final it in sec.items) ...it.sub ?? [?it.cmd],
        ];
   final String title;
-  final IconData icon;
+  final BsIcon icon;
   final List<Command> commands;
 
   /// Крупные кнопки на ленте.
@@ -107,37 +102,29 @@ class MenuEntry {
   final Command? cmd;
   final List<Command>? sub;
   final String label;
-  final IconData? icon;
+  final BsIcon? icon;
 }
 
-IconData toolIcon(SketchTool t) => switch (t) {
-  SketchTool.select => Icons.near_me_outlined,
-  SketchTool.line => Icons.show_chart,
-  SketchTool.lineMid => TablerIcons.separator_vertical,
-  SketchTool.rect2pt => Icons.crop_square,
-  SketchTool.rectCenter => Icons.center_focus_strong_outlined,
-  SketchTool.rect3pt => Icons.rotate_90_degrees_cw_outlined,
-  SketchTool.circleCenter => Icons.radio_button_unchecked,
-  SketchTool.circle2pt => Icons.panorama_fish_eye,
-  SketchTool.circle3pt => Icons.blur_circular,
-  SketchTool.arc3pt => Icons.architecture,
-  SketchTool.arcCenter => Icons.pie_chart_outline,
-  SketchTool.polygon => Icons.hexagon_outlined,
-  SketchTool.slot => Icons.toggle_off_outlined,
-  SketchTool.arcSlot => Icons.rotate_right,
-  SketchTool.point => Icons.fiber_manual_record_outlined,
-  SketchTool.ellipse => TablerIcons.oval_vertical,
-  SketchTool.spline => TablerIcons.vector_spline,
-  SketchTool.conic => TablerIcons.vector_bezier_2,
-  SketchTool.dimension => Icons.straighten,
-};
-
-ShapeIcon? toolShape(SketchTool t) => switch (t) {
-  SketchTool.arc3pt => ShapeIcon.arc3pt,
-  SketchTool.arcCenter => ShapeIcon.arcCenter,
-  SketchTool.slot => ShapeIcon.slot,
-  SketchTool.arcSlot => ShapeIcon.arcSlot,
-  _ => null,
+BsIcon toolIcon(SketchTool t) => switch (t) {
+  SketchTool.select => BsIcons.toolSelect,
+  SketchTool.line => BsIcons.toolLine,
+  SketchTool.lineMid => BsIcons.toolLineMid,
+  SketchTool.rect2pt => BsIcons.toolRect2pt,
+  SketchTool.rectCenter => BsIcons.toolRectCenter,
+  SketchTool.rect3pt => BsIcons.toolRect3pt,
+  SketchTool.circleCenter => BsIcons.toolCircleCenter,
+  SketchTool.circle2pt => BsIcons.toolCircle2pt,
+  SketchTool.circle3pt => BsIcons.toolCircle3pt,
+  SketchTool.arc3pt => BsIcons.toolArc3pt,
+  SketchTool.arcCenter => BsIcons.toolArcCenter,
+  SketchTool.polygon => BsIcons.toolPolygon,
+  SketchTool.slot => BsIcons.toolSlot,
+  SketchTool.arcSlot => BsIcons.toolArcSlot,
+  SketchTool.point => BsIcons.toolPoint,
+  SketchTool.ellipse => BsIcons.toolEllipse,
+  SketchTool.spline => BsIcons.toolSpline,
+  SketchTool.conic => BsIcons.toolConic,
+  SketchTool.dimension => BsIcons.toolDimension,
 };
 
 String toolLabel(SketchTool t) => switch (t) {
@@ -181,22 +168,48 @@ String constraintLabel(SkConstraintType t) => switch (t) {
   _ => 'Размер',
 };
 
-IconData constraintIcon(SkConstraintType t) => switch (t) {
-  SkConstraintType.coincident => Icons.adjust,
-  SkConstraintType.horizontal => Icons.horizontal_rule,
-  SkConstraintType.vertical => Icons.more_vert,
-  SkConstraintType.parallel => Icons.drag_handle,
-  SkConstraintType.perpendicular => Icons.turn_right,
-  SkConstraintType.tangent => Icons.trip_origin,
-  SkConstraintType.equal => Icons.drag_handle_outlined,
-  SkConstraintType.concentric => Icons.album_outlined,
-  SkConstraintType.midpoint => Icons.change_history,
-  SkConstraintType.symmetric => Icons.compare_arrows,
-  SkConstraintType.collinear => Icons.linear_scale,
-  SkConstraintType.pointOnCurve => Icons.gps_fixed,
-  SkConstraintType.fix => Icons.lock_outline,
-  SkConstraintType.angle => Icons.square_foot,
-  _ => Icons.straighten,
+BsIcon constraintIcon(SkConstraintType t) => switch (t) {
+  SkConstraintType.coincident => BsIcons.conCoincident,
+  SkConstraintType.horizontal => BsIcons.conHorizontal,
+  SkConstraintType.vertical => BsIcons.conVertical,
+  SkConstraintType.parallel => BsIcons.conParallel,
+  SkConstraintType.perpendicular => BsIcons.conPerpendicular,
+  SkConstraintType.tangent => BsIcons.conTangent,
+  SkConstraintType.equal => BsIcons.conEqual,
+  SkConstraintType.concentric => BsIcons.conConcentric,
+  SkConstraintType.midpoint => BsIcons.conMidpoint,
+  SkConstraintType.symmetric => BsIcons.conSymmetric,
+  SkConstraintType.collinear => BsIcons.conCollinear,
+  SkConstraintType.pointOnCurve => BsIcons.conPointOnCurve,
+  SkConstraintType.fix => BsIcons.conFix,
+  SkConstraintType.smooth => BsIcons.conSmooth,
+  SkConstraintType.angle => BsIcons.conAngle,
+  _ => BsIcons.toolDimension,
+};
+
+/// Значок способа построения плоскости, оси или точки.
+BsIcon datumIcon(DatumMode m) => switch ((m.type, m.mode)) {
+  (FeatureType.plane, 'angle') =>
+    m.slots.length == 1 ? BsIcons.datumPlaneEdge : BsIcons.datumPlaneAngle,
+  (FeatureType.plane, 'midplane') => BsIcons.datumPlaneMidplane,
+  (FeatureType.plane, 'three_points') => BsIcons.datumPlaneThreePoints,
+  (FeatureType.plane, 'edge_point') => BsIcons.datumPlaneEdgePoint,
+  (FeatureType.plane, 'tangent') => BsIcons.datumPlaneTangent,
+  (FeatureType.plane, 'perpendicular') => BsIcons.datumPlanePerpendicular,
+  (FeatureType.plane, 'two_edges') => BsIcons.datumPlaneTwoEdges,
+  (FeatureType.plane, _) => BsIcons.plane,
+  (FeatureType.axis, 'cylinder') => BsIcons.datumAxisCylinder,
+  (FeatureType.axis, 'normal_at_point') => BsIcons.datumAxisNormal,
+  (FeatureType.axis, 'two_planes') => BsIcons.datumAxisTwoPlanes,
+  (FeatureType.axis, 'two_points') => BsIcons.datumAxisTwoPoints,
+  (FeatureType.axis, 'edge') => BsIcons.datumAxisEdge,
+  (FeatureType.axis, _) => BsIcons.axis,
+  (_, 'vertex') => BsIcons.datumPointVertex,
+  (_, 'three_planes') => BsIcons.datumPointThreePlanes,
+  (_, 'two_edges') => BsIcons.datumPointTwoEdges,
+  (_, 'center') => BsIcons.datumPointCenter,
+  (_, 'edge_plane') => BsIcons.datumPointEdgePlane,
+  _ => BsIcons.dpoint,
 };
 
 /// Все команды текущего состояния редактора.
@@ -278,7 +291,7 @@ class EditorCommands {
   Command get picture => Command(
     id: 'picture',
     label: 'Картинка в чертёж',
-    icon: Icons.image_search,
+    icon: BsIcons.picture,
     keyLabel: 'Shift+P',
     keys: const [SingleActivator(LogicalKeyboardKey.keyP, shift: true)],
     run: onPicture == null || (!sketch && c.inOperation)
@@ -289,7 +302,7 @@ class EditorCommands {
   Command get editPicture => Command(
     id: 'editPicture',
     label: 'Изменить картинку',
-    icon: Icons.tune,
+    icon: BsIcons.editPicture,
     run: onPicture == null || c.selectedPicture == null
         ? null
         : () => onPicture!(c.selectedPicture!.id),
@@ -298,14 +311,14 @@ class EditorCommands {
   Command get unlinkPicture => Command(
     id: 'unlinkPicture',
     label: 'Сделать линии картинки обычными',
-    icon: Icons.link_off,
+    icon: BsIcons.unlinkPicture,
     run: c.selectedPicture == null ? null : c.unlinkSelectedPicture,
   );
 
   Command get image => Command(
     id: 'image',
     label: 'Фото на плоскость',
-    icon: Icons.add_photo_alternate_outlined,
+    icon: BsIcons.image,
     run: onImage == null || sketch || c.inOperation ? null : onImage,
   );
 
@@ -318,7 +331,7 @@ class EditorCommands {
   Command get modelText => Command(
     id: 'modelText',
     label: 'Модель текстом',
-    icon: Icons.notes,
+    icon: BsIcons.modelText,
     keyLabel: 'Ctrl+Shift+T',
     keys: const [
       SingleActivator(LogicalKeyboardKey.keyT, control: true, shift: true),
@@ -329,7 +342,7 @@ class EditorCommands {
   Command get projectFile => Command(
     id: 'projectFile',
     label: 'Файл проекта (.bsk)…',
-    icon: Icons.save_alt,
+    icon: BsIcons.projectFile,
     keyLabel: 'Ctrl+Shift+S',
     keys: const [
       SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true),
@@ -341,7 +354,7 @@ class EditorCommands {
   Command get paint => Command(
     id: 'paint',
     label: 'Покраска',
-    icon: Icons.format_paint_outlined,
+    icon: BsIcons.paint,
     keyLabel: 'Shift+C',
     keys: const [SingleActivator(LogicalKeyboardKey.keyC, shift: true)],
     active: c.painting,
@@ -354,7 +367,7 @@ class EditorCommands {
   Command get export3mf => Command(
     id: 'export3mf',
     label: 'Экспорт 3MF с цветами',
-    icon: Icons.palette_outlined,
+    icon: BsIcons.export3mf,
     run: sketch || c.inOperation || c.bodyCount == 0 || c.exportJob != null
         ? null
         : onExport3mf,
@@ -366,7 +379,7 @@ class EditorCommands {
     label: c.pickedBodyIds.isEmpty
         ? 'Экспорт STL'
         : 'Экспорт STL (выбрано тел: ${c.pickedBodyIds.length})',
-    icon: Icons.file_download_outlined,
+    icon: BsIcons.exportStl,
     keyLabel: 'Ctrl+Shift+E',
     keys: const [
       SingleActivator(LogicalKeyboardKey.keyE, control: true, shift: true),
@@ -379,7 +392,7 @@ class EditorCommands {
   Command get drawing => Command(
     id: 'drawing',
     label: 'Лист с видами',
-    icon: Icons.description_outlined,
+    icon: BsIcons.drawing,
     keyLabel: 'Shift+D',
     keys: const [SingleActivator(LogicalKeyboardKey.keyD, shift: true)],
     run: sketch || c.inOperation || c.bodyCount == 0 ? null : onDrawing,
@@ -396,7 +409,6 @@ class EditorCommands {
     id: 'tool.${t.name}',
     label: toolLabel(t),
     icon: toolIcon(t),
-    shape: toolShape(t),
     active: c.tool == t,
     keyLabel: key,
     keys: k == null ? const [] : [SingleActivator(k)],
@@ -417,7 +429,6 @@ class EditorCommands {
       id: 'group.$group',
       label: group,
       icon: toolIcon(active ? c.tool : t),
-      shape: toolShape(active ? c.tool : t),
       active: active,
       keyLabel: key,
       keys: k == null ? const [] : [SingleActivator(k)],
@@ -449,7 +460,7 @@ class EditorCommands {
   Command get selectTool => Command(
     id: 'selectPanel',
     label: 'Выделение',
-    icon: Icons.near_me_outlined,
+    icon: BsIcons.toolSelect,
     keyLabel: 'S',
     active: c.selectionToolActive && !c.inOperation,
     run: c.openSelectPanel,
@@ -458,7 +469,7 @@ class EditorCommands {
   Command get cancelTool => Command(
     id: 'cancelTool',
     label: 'Отменить инструмент — к курсору',
-    icon: Icons.close,
+    icon: BsIcons.cancelTool,
     danger: true,
     keyLabel: 'Esc',
     run: c.cancelTool,
@@ -479,7 +490,7 @@ class EditorCommands {
   Command get undo => Command(
     id: 'undo',
     label: 'Отменить',
-    icon: Icons.undo,
+    icon: BsIcons.undo,
     keyLabel: 'Ctrl+Z',
     keys: const [
       SingleActivator(LogicalKeyboardKey.keyZ, control: true),
@@ -491,7 +502,7 @@ class EditorCommands {
   Command get redo => Command(
     id: 'redo',
     label: 'Повторить',
-    icon: Icons.redo,
+    icon: BsIcons.redo,
     keyLabel: 'Ctrl+Shift+Z',
     keys: const [
       SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true),
@@ -505,7 +516,7 @@ class EditorCommands {
       ? Command(
           id: 'accept',
           label: 'Принять чертёж → к модели',
-          icon: Icons.view_in_ar,
+          icon: BsIcons.accept,
           keyLabel: 'Ctrl+Enter',
           keys: const [
             SingleActivator(LogicalKeyboardKey.enter, control: true),
@@ -515,7 +526,7 @@ class EditorCommands {
       : Command(
           id: 'toSketch',
           label: 'К чертежу',
-          icon: Icons.draw_outlined,
+          icon: BsIcons.toSketch,
           keyLabel: 'Ctrl+Enter',
           keys: const [
             SingleActivator(LogicalKeyboardKey.enter, control: true),
@@ -528,7 +539,7 @@ class EditorCommands {
     label: c.selection.isNotEmpty
         ? 'Сплошная / пунктир для выбранного'
         : 'Пунктир (вспомогательная)',
-    icon: Icons.more_horiz,
+    icon: BsIcons.construction,
     active: c.selection.isEmpty
         ? c.construction
         : c.selection.every((id) => c.sketch.entity(id)?.construction ?? false),
@@ -540,7 +551,7 @@ class EditorCommands {
   Command get snapObjects => Command(
     id: 'snapObjects',
     label: 'Привязка к объектам',
-    icon: Icons.my_location,
+    icon: BsIcons.snapObjects,
     active: c.snapObjects,
     run: () => c.setSnapObjects(!c.snapObjects),
   );
@@ -548,7 +559,7 @@ class EditorCommands {
   Command get snapGrid => Command(
     id: 'snapGrid',
     label: 'Привязка к сетке',
-    icon: Icons.grid_4x4,
+    icon: BsIcons.snapGrid,
     active: c.snapGrid,
     run: () => c.setSnapGrid(!c.snapGrid),
   );
@@ -556,7 +567,7 @@ class EditorCommands {
   Command get dimFields => Command(
     id: 'dimFields',
     label: 'Поля размеров',
-    icon: Icons.pin_outlined,
+    icon: BsIcons.dimFields,
     active: c.showDimensionFields,
     run: () => c.setShowDimensionFields(!c.showDimensionFields),
   );
@@ -564,7 +575,7 @@ class EditorCommands {
   Command get clearSelection => Command(
     id: 'clearSelection',
     label: 'Снять выделение',
-    icon: Icons.deselect,
+    icon: BsIcons.clearSelection,
     keyLabel: 'Esc',
     danger: true,
     run: c.selection.isNotEmpty || c.modelPicks.isNotEmpty
@@ -575,19 +586,19 @@ class EditorCommands {
   /// Режимы выделения рамкой: новое, добавить, вычесть, пересечь, XOR.
   List<Command> get selectModes => [
     for (final (m, label, icon) in const [
-      (SelectMode.replace, 'Новое выделение', Icons.crop_square),
+      (SelectMode.replace, 'Новое выделение', BsIcons.selReplace),
       (
         SelectMode.add,
         'Добавить к выделению (Shift)',
-        Icons.library_add_outlined,
+        BsIcons.selAdd,
       ),
       (
         SelectMode.subtract,
         'Вычесть из выделения (Alt)',
-        Icons.remove_circle_outline,
+        BsIcons.selSubtract,
       ),
-      (SelectMode.intersect, 'Пересечение с выделением', Icons.join_inner),
-      (SelectMode.xor, 'Исключающее (XOR)', Icons.join_full),
+      (SelectMode.intersect, 'Пересечение с выделением', BsIcons.selIntersect),
+      (SelectMode.xor, 'Исключающее (XOR)', BsIcons.selXor),
     ])
       Command(
         id: 'selMode.${m.name}',
@@ -604,19 +615,19 @@ class EditorCommands {
       (
         SelectMode.replace,
         'Новое выделение: касание заменяет выбор',
-        Icons.crop_square,
+        BsIcons.selReplace,
       ),
-      (SelectMode.add, 'Добавить к выделению', Icons.library_add_outlined),
+      (SelectMode.add, 'Добавить к выделению', BsIcons.selAdd),
       (
         SelectMode.subtract,
         'Вычесть из выделения',
-        Icons.remove_circle_outline,
+        BsIcons.selSubtract,
       ),
-      (SelectMode.intersect, 'Пересечение с выделением', Icons.join_inner),
+      (SelectMode.intersect, 'Пересечение с выделением', BsIcons.selIntersect),
       (
         SelectMode.xor,
         'Исключающее (XOR): касание включает и выключает',
-        Icons.join_full,
+        BsIcons.selXor,
       ),
     ])
       Command(
@@ -639,7 +650,7 @@ class EditorCommands {
       FeatureType.revolve => 'Выделение: коснитесь линии — оси вращения',
       _ => 'Выделение: коснитесь контура',
     },
-    icon: Icons.near_me_outlined,
+    icon: BsIcons.toolSelect,
     active: true,
     run: () {},
   );
@@ -649,19 +660,19 @@ class EditorCommands {
       (
         SelectMode.replace,
         'Новое выделение: касание заменяет выбор',
-        Icons.crop_square,
+        BsIcons.selReplace,
       ),
-      (SelectMode.add, 'Добавить к выделению', Icons.library_add_outlined),
+      (SelectMode.add, 'Добавить к выделению', BsIcons.selAdd),
       (
         SelectMode.subtract,
         'Вычесть из выделения',
-        Icons.remove_circle_outline,
+        BsIcons.selSubtract,
       ),
-      (SelectMode.intersect, 'Пересечение с выделением', Icons.join_inner),
+      (SelectMode.intersect, 'Пересечение с выделением', BsIcons.selIntersect),
       (
         SelectMode.xor,
         'Исключающее (XOR): касание включает и выключает',
-        Icons.join_full,
+        BsIcons.selXor,
       ),
     ])
       Command(
@@ -679,12 +690,12 @@ class EditorCommands {
       (
         SelectFilter.edges,
         'Касание выбирает рёбра; двойное — путь',
-        Icons.timeline,
+        BsIcons.fltLines,
       ),
       (
         SelectFilter.contours,
         'Касание по грани выбирает все её рёбра',
-        Icons.pentagon_outlined,
+        BsIcons.fltContours,
       ),
     ])
       Command(
@@ -703,49 +714,49 @@ class EditorCommands {
           Command(
             id: 'flt.lines',
             label: 'Выделять линии и контуры',
-            icon: Icons.timeline,
+            icon: BsIcons.fltLines,
             active: c.sketchLinesOn,
             run: c.toggleSketchLines,
           ),
           Command(
             id: 'flt.points',
             label: 'Выделять точки и вершины',
-            icon: TablerIcons.point_filled,
+            icon: BsIcons.fltPoints,
             active: c.sketchPointsOn,
             run: c.toggleSketchPoints,
           ),
           Command(
             id: 'flt.dims',
             label: 'Выделять размеры',
-            icon: Icons.straighten,
+            icon: BsIcons.fltDims,
             active: c.sketchDimsOn,
             run: c.toggleSketchDims,
           ),
           Command(
             id: 'flt.constraints',
             label: 'Выделять ограничения',
-            icon: constraintIcon(SkConstraintType.perpendicular),
+            icon: BsIcons.fltConstraints,
             active: c.sketchConstraintsOn,
             run: c.toggleSketchConstraints,
           ),
         ]
       : [
           for (final (bit, label, icon) in const [
-            (ModelFilter.edges, 'Выделять рёбра', Icons.timeline),
+            (ModelFilter.edges, 'Выделять рёбра', BsIcons.fltEdges),
             (
               ModelFilter.faces,
               'Выделять грани (поверхности)',
-              Icons.crop_square,
+              BsIcons.fltFaces,
             ),
             (
               ModelFilter.bodies,
               'Выделять тела целиком',
-              Icons.view_in_ar_outlined,
+              BsIcons.fltBodies,
             ),
             (
               ModelFilter.sketches,
               'Выделять области и линии чертежей',
-              Icons.draw_outlined,
+              BsIcons.fltSketches,
             ),
           ])
             Command(
@@ -760,23 +771,23 @@ class EditorCommands {
   Command get opClearSelection => Command(
     id: 'opClearSelection',
     label: 'Снять выделение',
-    icon: Icons.deselect,
+    icon: BsIcons.clearSelection,
     run: c.opHasSelection ? c.clearOpSelection : null,
   );
 
   /// Что выбирает рамка: рёбра (кривые), грани (замкнутые контуры), вершины.
   List<Command> get selectFilters => [
     for (final (bit, label, icon) in const [
-      (SelectFilter.edges, 'Рамка выбирает рёбра (кривые)', Icons.timeline),
+      (SelectFilter.edges, 'Рамка выбирает рёбра (кривые)', BsIcons.fltLines),
       (
         SelectFilter.contours,
         'Рамка выбирает грани (замкнутые контуры)',
-        Icons.pentagon_outlined,
+        BsIcons.fltContours,
       ),
       (
         SelectFilter.vertices,
         'Рамка выбирает вершины (точки)',
-        TablerIcons.point_filled,
+        BsIcons.fltPoints,
       ),
     ])
       Command(
@@ -795,9 +806,11 @@ class EditorCommands {
       GlyphVisibility.selected => 'Значки ограничений: у выбранного',
       GlyphVisibility.hidden => 'Значки ограничений: скрыты',
     },
-    icon: c.glyphs == GlyphVisibility.hidden
-        ? Icons.visibility_off_outlined
-        : Icons.visibility_outlined,
+    icon: switch (c.glyphs) {
+      GlyphVisibility.all => BsIcons.glyphsAll,
+      GlyphVisibility.selected => BsIcons.glyphsSelected,
+      GlyphVisibility.hidden => BsIcons.glyphsHidden,
+    },
     active: c.glyphs != GlyphVisibility.hidden,
     run: () => c.setGlyphs(GlyphVisibility.values[(c.glyphs.index + 1) % 3]),
   );
@@ -806,7 +819,7 @@ class EditorCommands {
   Command get mirror => Command(
     id: 'mirror',
     label: 'Зеркало',
-    icon: Icons.flip,
+    icon: BsIcons.mirror,
     keyLabel: 'Shift+M',
     keys: const [SingleActivator(LogicalKeyboardKey.keyM, shift: true)],
     run: _hasCurves && onCopy != null ? () => onCopy!('mirror') : null,
@@ -815,21 +828,21 @@ class EditorCommands {
   Command get patternCircular => Command(
     id: 'patternCircular',
     label: 'Круговой массив',
-    icon: Icons.motion_photos_on_outlined,
+    icon: BsIcons.patternCircular,
     run: _hasCurves && onCopy != null ? () => onCopy!('circular') : null,
   );
 
   Command get patternGrid => Command(
     id: 'patternGrid',
     label: 'Прямоугольный массив',
-    icon: Icons.apps,
+    icon: BsIcons.patternGrid,
     run: _hasCurves && onCopy != null ? () => onCopy!('grid') : null,
   );
 
   Command get patternPath => Command(
     id: 'patternPath',
     label: 'Массив по пути (последним выберите путь)',
-    icon: Icons.timeline,
+    icon: BsIcons.patternPath,
     run: _hasCurves && onCopy != null ? () => onCopy!('path') : null,
   );
 
@@ -840,7 +853,7 @@ class EditorCommands {
       label: p == null
           ? 'Разорвать связь массива'
           : 'Разорвать связь массива (${p.copies.length + 1} экз.)',
-      icon: Icons.link_off,
+      icon: BsIcons.unlinkPattern,
       run: p == null ? null : c.unlinkSelectedPattern,
     );
   }
@@ -850,7 +863,7 @@ class EditorCommands {
     return Command(
       id: 'editPattern',
       label: 'Изменить массив',
-      icon: Icons.tune,
+      icon: BsIcons.editPattern,
       run: p == null || c.arrayEdit != null ? null : () => c.editArray(p),
     );
   }
@@ -862,7 +875,7 @@ class EditorCommands {
   Command get polygonSides => Command(
     id: 'polygonSides',
     label: 'Число сторон: ${c.polygonSides} (нажмите, чтобы ввести)',
-    icon: Icons.hexagon_outlined,
+    icon: BsIcons.toolPolygon,
     glyph: '${c.polygonSides}',
     run: () => onPolygonSides?.call(),
   );
@@ -873,8 +886,8 @@ class EditorCommands {
         ? 'Вписанный (по вершине)'
         : 'Описанный (по середине стороны)',
     icon: c.polygonInscribed
-        ? Icons.radio_button_checked
-        : Icons.radio_button_unchecked,
+        ? BsIcons.polygonInscribed
+        : BsIcons.polygonCircumscribed,
     active: c.polygonInscribed,
     run: c.togglePolygonInscribed,
   );
@@ -882,7 +895,7 @@ class EditorCommands {
   Command get delete => Command(
     id: 'delete',
     label: 'Удалить',
-    icon: Icons.delete_outline,
+    icon: BsIcons.delete,
     danger: true,
     keyLabel: 'Delete',
     keys: const [
@@ -908,7 +921,7 @@ class EditorCommands {
   Command get extrude => Command(
     id: 'extrude',
     label: 'Выдавить',
-    icon: Icons.unfold_more_double,
+    icon: BsIcons.extrude,
     keyLabel: 'E',
     keys: const [SingleActivator(LogicalKeyboardKey.keyE)],
     run: _profileOp((id, profs) => c.startExtrude(id, profs)),
@@ -919,7 +932,7 @@ class EditorCommands {
     return Command(
       id: 'newSketch',
       label: face != null ? 'Чертёж на грани' : 'Новый чертёж',
-      icon: Icons.note_add_outlined,
+      icon: face != null ? BsIcons.newSketchFace : BsIcons.newSketch,
       keyLabel: 'Shift+S',
       keys: const [SingleActivator(LogicalKeyboardKey.keyS, shift: true)],
       run: c.inOperation || c.session != null
@@ -933,7 +946,7 @@ class EditorCommands {
   Command get revolve => Command(
     id: 'revolve',
     label: 'Вращение',
-    icon: Icons.threesixty,
+    icon: BsIcons.revolve,
     keyLabel: 'V',
     keys: const [SingleActivator(LogicalKeyboardKey.keyV)],
     run: _profileOp((id, profs) => c.startRevolve(id, profs)),
@@ -942,7 +955,7 @@ class EditorCommands {
   Command get plane => Command(
     id: 'plane',
     label: 'Плоскость на грани',
-    icon: Icons.layers_outlined,
+    icon: BsIcons.plane,
     keyLabel: 'P',
     keys: const [SingleActivator(LogicalKeyboardKey.keyP)],
     run: c.inOperation || c.bodyCount == 0 ? null : c.startPlane,
@@ -951,7 +964,7 @@ class EditorCommands {
   Command get fillet => Command(
     id: 'fillet',
     label: 'Скругление',
-    icon: Icons.rounded_corner,
+    icon: BsIcons.fillet,
     keyLabel: 'F',
     keys: const [SingleActivator(LogicalKeyboardKey.keyF)],
     run: c.inOperation || c.bodyCount == 0
@@ -962,7 +975,7 @@ class EditorCommands {
   Command get measure => Command(
     id: 'measure',
     label: 'Измерить: длина, площадь, расстояние, угол',
-    icon: Icons.square_foot,
+    icon: BsIcons.measure,
     keyLabel: 'I',
     keys: const [SingleActivator(LogicalKeyboardKey.keyI)],
     active: c.measuring,
@@ -976,7 +989,7 @@ class EditorCommands {
   Command get boolean => Command(
     id: 'boolean',
     label: 'Булева операция',
-    icon: Icons.join_full,
+    icon: BsIcons.boolean,
     keyLabel: 'B',
     keys: const [SingleActivator(LogicalKeyboardKey.keyB)],
     run: c.inOperation || c.bodyCount < 2 ? null : c.startBoolean,
@@ -985,7 +998,7 @@ class EditorCommands {
   Command get move => Command(
     id: 'move',
     label: 'Переместить тело',
-    icon: Icons.open_with,
+    icon: BsIcons.move,
     keyLabel: 'M',
     keys: const [SingleActivator(LogicalKeyboardKey.keyM)],
     run: c.inOperation || c.bodyCount == 0 ? null : c.startMove,
@@ -994,7 +1007,7 @@ class EditorCommands {
   Command get rotateBody => Command(
     id: 'rotateBody',
     label: 'Повернуть тело',
-    icon: Icons.rotate_90_degrees_ccw,
+    icon: BsIcons.rotateBody,
     keyLabel: 'Shift+O',
     keys: const [SingleActivator(LogicalKeyboardKey.keyO, shift: true)],
     run: c.inOperation || c.bodyCount == 0 ? null : c.startRotate,
@@ -1003,14 +1016,14 @@ class EditorCommands {
   Command get sweep => Command(
     id: 'sweep',
     label: 'Выдавить по пути',
-    icon: Icons.gesture,
+    icon: BsIcons.sweep,
     run: _profileOp((id, profs) => c.startSweep(id, profs)),
   );
 
   Command get split => Command(
     id: 'split',
     label: 'Разделить тело',
-    icon: Icons.vertical_split_outlined,
+    icon: BsIcons.split,
     run: c.inOperation || c.bodyCount == 0
         ? null
         : () => c.startBodyOp(FeatureType.splitBody),
@@ -1019,7 +1032,7 @@ class EditorCommands {
   Command get patternLinear => Command(
     id: 'patternLinear',
     label: 'Линейный массив тел',
-    icon: Icons.view_week_outlined,
+    icon: BsIcons.patternLinear,
     run: c.inOperation || c.bodyCount == 0
         ? null
         : () => c.startBodyOp(FeatureType.patternLinear),
@@ -1028,7 +1041,7 @@ class EditorCommands {
   Command get patternCircularBody => Command(
     id: 'patternCircularBody',
     label: 'Круговой массив тел',
-    icon: Icons.radar,
+    icon: BsIcons.patternCircularBody,
     run: c.inOperation || c.bodyCount == 0
         ? null
         : () => c.startBodyOp(FeatureType.patternCircular),
@@ -1037,7 +1050,7 @@ class EditorCommands {
   Command get patternPathBody => Command(
     id: 'patternPathBody',
     label: 'Массив тел по пути',
-    icon: Icons.timeline,
+    icon: BsIcons.patternPathBody,
     run: c.inOperation || c.bodyCount == 0
         ? null
         : () => c.startBodyOp(FeatureType.patternPath),
@@ -1046,7 +1059,7 @@ class EditorCommands {
   Command get mirrorBody => Command(
     id: 'mirrorBody',
     label: 'Зеркало тела',
-    icon: Icons.flip,
+    icon: BsIcons.mirrorBody,
     run: c.inOperation || c.bodyCount == 0
         ? null
         : () => c.startBodyOp(FeatureType.mirrorBody),
@@ -1057,7 +1070,7 @@ class EditorCommands {
     FeatureType t,
     String id,
     String label,
-    IconData icon, {
+    BsIcon icon, {
     Map<String, Object?> preset = const {},
   }) => Command(
     id: id,
@@ -1069,7 +1082,7 @@ class EditorCommands {
   );
 
   /// Правка чертежа (0.16).
-  Command edit(String t, String label, IconData icon) => Command(
+  Command edit(String t, String label, BsIcon icon) => Command(
     id: 'sk.$t',
     label: label,
     icon: icon,
@@ -1079,23 +1092,23 @@ class EditorCommands {
         : () => c.editTool == t ? c.cancelTool() : c.setEditTool(t),
   );
 
-  Command get skTrim => edit('trim', 'Обрезать', TablerIcons.scissors);
+  Command get skTrim => edit('trim', 'Обрезать', BsIcons.skTrim);
   Command get skExtend =>
-      edit('extend', 'Удлинить', TablerIcons.arrow_bar_right);
+      edit('extend', 'Удлинить', BsIcons.skExtend);
   Command get skBreak =>
-      edit('break', 'Разбить', TablerIcons.separator_vertical);
+      edit('break', 'Разбить', BsIcons.skBreak);
   Command get skFillet =>
-      edit('fillet', 'Скругление угла', TablerIcons.border_radius);
+      edit('fillet', 'Скругление угла', BsIcons.skFillet);
   Command get skChamfer =>
-      edit('chamfer', 'Фаска угла', TablerIcons.border_corners);
-  Command get skOffset => edit('offset', 'Смещение', TablerIcons.layers_linked);
+      edit('chamfer', 'Фаска угла', BsIcons.skChamfer);
+  Command get skOffset => edit('offset', 'Смещение', BsIcons.skOffset);
   Command get skBlend =>
-      edit('blend', 'Сопрягающая кривая', TablerIcons.line_dashed);
+      edit('blend', 'Сопрягающая кривая', BsIcons.skBlend);
 
   Command get splineFinish => Command(
     id: 'spline.finish',
     label: 'Завершить сплайн',
-    icon: Icons.check,
+    icon: BsIcons.splineFinish,
     keyLabel: 'Enter',
     run: c.tool == SketchTool.spline && c.placed.length >= 2
         ? c.finishSpline
@@ -1107,7 +1120,7 @@ class EditorCommands {
     label: c.splineFit
         ? 'Сплайн через точки (переключить на полюса)'
         : 'Сплайн по полюсам (переключить на точки)',
-    icon: c.splineFit ? TablerIcons.vector_spline : TablerIcons.vector_triangle,
+    icon: c.splineFit ? BsIcons.splineFit : BsIcons.splinePoles,
     active: !c.splineFit,
     run: c.toggleSplineFit,
   );
@@ -1115,7 +1128,7 @@ class EditorCommands {
   Command get skEditValue => Command(
     id: 'sk.value',
     label: c.editTool == 'chamfer' ? 'Катет фаски' : 'Радиус скругления',
-    icon: Icons.straighten,
+    icon: c.editTool == 'chamfer' ? BsIcons.skLeg : BsIcons.skRadius,
     glyph: c.editValue.replaceAll(RegExp(r'\s*mm'), ''),
     run: onCopy == null ? null : () => onCopy!('editValue'),
   );
@@ -1123,7 +1136,7 @@ class EditorCommands {
   Command get skMove => Command(
     id: 'sk.move',
     label: 'Переместить или копировать',
-    icon: TablerIcons.arrows_move,
+    icon: BsIcons.skMove,
     run: sketch && c.selection.isNotEmpty && onCopy != null
         ? () => onCopy!('transform')
         : null,
@@ -1132,7 +1145,7 @@ class EditorCommands {
   Command get skScale => Command(
     id: 'sk.scale',
     label: 'Масштаб чертежа',
-    icon: TablerIcons.resize,
+    icon: BsIcons.skScale,
     run: sketch && c.selection.isNotEmpty && onCopy != null
         ? () => onCopy!('scale')
         : null,
@@ -1142,75 +1155,75 @@ class EditorCommands {
     FeatureType.primitive,
     'box',
     'Параллелепипед',
-    TablerIcons.cube,
+    BsIcons.box,
     preset: const {'shape': 'box'},
   );
   Command get cylinder => spec(
     FeatureType.primitive,
     'cylinder',
     'Цилиндр',
-    TablerIcons.cylinder,
+    BsIcons.cylinder,
     preset: const {'shape': 'cylinder'},
   );
   Command get sphere => spec(
     FeatureType.primitive,
     'sphere',
     'Сфера',
-    TablerIcons.sphere,
+    BsIcons.sphere,
     preset: const {'shape': 'sphere'},
   );
   Command get torus => spec(
     FeatureType.primitive,
     'torus',
     'Тор',
-    TablerIcons.chart_donut,
+    BsIcons.torus,
     preset: const {'shape': 'torus'},
   );
   Command get cone => spec(
     FeatureType.primitive,
     'cone',
     'Конус',
-    TablerIcons.cone,
+    BsIcons.cone,
     preset: const {'shape': 'cone'},
   );
   Command get shell =>
-      spec(FeatureType.shell, 'shell', 'Оболочка', TablerIcons.box_model);
+      spec(FeatureType.shell, 'shell', 'Оболочка', BsIcons.shell);
   Command get draft =>
-      spec(FeatureType.draft, 'draft', 'Уклон', TablerIcons.triangle_inverted);
+      spec(FeatureType.draft, 'draft', 'Уклон', BsIcons.draft);
   Command get offsetFace => spec(
     FeatureType.offsetFace,
     'offsetFace',
     'Сместить грань',
-    TablerIcons.arrow_bar_up,
+    BsIcons.offsetFace,
   );
   Command get thicken =>
-      spec(FeatureType.thicken, 'thicken', 'Придать толщину', TablerIcons.wall);
+      spec(FeatureType.thicken, 'thicken', 'Придать толщину', BsIcons.thicken);
   Command get scaleBody => spec(
     FeatureType.scaleBody,
     'scaleBody',
     'Масштаб тела',
-    TablerIcons.resize,
+    BsIcons.scaleBody,
   );
   Command get loft =>
-      spec(FeatureType.loft, 'loft', 'Лофт', TablerIcons.cone_2);
+      spec(FeatureType.loft, 'loft', 'Лофт', BsIcons.loft);
   Command get hole =>
-      spec(FeatureType.hole, 'hole', 'Отверстие', TablerIcons.circle_dot);
+      spec(FeatureType.hole, 'hole', 'Отверстие', BsIcons.hole);
   Command get coil =>
-      spec(FeatureType.coil, 'coil', 'Пружина', TablerIcons.spiral);
+      spec(FeatureType.coil, 'coil', 'Пружина', BsIcons.coil);
   Command get pipe =>
-      spec(FeatureType.pipe, 'pipe', 'Труба', TablerIcons.route);
+      spec(FeatureType.pipe, 'pipe', 'Труба', BsIcons.pipe);
   Command get shadowCut => spec(
     FeatureType.shadowCut,
     'shadowCut',
     'Вырез тенью',
-    TablerIcons.shadow,
+    BsIcons.shadowCut,
   );
 
   /// Источник света: вид и типовая деталь (0.32).
   Command light(
     String id,
     String label,
-    IconData icon, {
+    BsIcon icon, {
     required String kind,
     String? preset,
   }) => spec(
@@ -1225,19 +1238,19 @@ class EditorCommands {
     },
   );
   Command get lightLed =>
-      light('led', 'Светодиод', TablerIcons.bulb, kind: 'led');
+      light('led', 'Светодиод', BsIcons.lightLed, kind: 'led');
   Command get lightCandle =>
-      light('candle', 'Свеча', TablerIcons.candle, kind: 'candle');
+      light('candle', 'Свеча', BsIcons.lightCandle, kind: 'candle');
   Command get lightBody => light(
     'object',
     'Светящееся тело',
-    TablerIcons.cube_spark,
+    BsIcons.lightObject,
     kind: 'object',
   );
   Command get lightView => Command(
     id: 'light.view',
     label: 'Показать свет и тени',
-    icon: Icons.light_mode_outlined,
+    icon: BsIcons.lightView,
     active: display == ModelDisplay.light,
     run: onShowLight,
   );
@@ -1245,11 +1258,7 @@ class EditorCommands {
   Command datumMode(DatumMode m) => Command(
     id: 'datum.${m.type.name}.${m.mode}${m.mode == 'angle' && m.slots.length == 1 ? '.edge' : ''}',
     label: m.label,
-    icon: switch (m.type) {
-      FeatureType.plane => TablerIcons.square_rotated,
-      FeatureType.axis => TablerIcons.axis_x,
-      _ => TablerIcons.point,
-    },
+    icon: datumIcon(m),
     run: c.inOperation ? null : () => c.startDatumMode(m),
   );
 
@@ -1260,12 +1269,12 @@ class EditorCommands {
   ];
 
   Command get ucs =>
-      spec(FeatureType.ucs, 'ucs', 'Система координат', Icons.control_camera);
+      spec(FeatureType.ucs, 'ucs', 'Система координат', BsIcons.ucs);
 
   Command get axis => Command(
     id: 'axis',
     label: 'Опорная ось',
-    icon: Icons.straight,
+    icon: BsIcons.axis,
     run: c.inOperation || c.bodyCount == 0
         ? null
         : () => c.startDatum(FeatureType.axis),
@@ -1274,7 +1283,7 @@ class EditorCommands {
   Command get datumPoint => Command(
     id: 'dpoint',
     label: 'Опорная точка',
-    icon: Icons.scatter_plot_outlined,
+    icon: BsIcons.dpoint,
     run: c.inOperation || c.bodyCount == 0
         ? null
         : () => c.startDatum(FeatureType.point),
@@ -1283,7 +1292,7 @@ class EditorCommands {
   Command get chamfer => Command(
     id: 'chamfer',
     label: 'Фаска',
-    icon: Icons.signal_cellular_null,
+    icon: BsIcons.chamfer,
     keyLabel: 'Shift+F',
     keys: const [SingleActivator(LogicalKeyboardKey.keyF, shift: true)],
     run: c.inOperation || c.bodyCount == 0
@@ -1323,7 +1332,7 @@ class EditorCommands {
   Command get project => Command(
     id: 'project',
     label: 'Проекция рёбер модели',
-    icon: Icons.call_received,
+    icon: BsIcons.project,
     keyLabel: 'P',
     keys: const [SingleActivator(LogicalKeyboardKey.keyP)],
     active: c.projecting,
@@ -1333,11 +1342,11 @@ class EditorCommands {
   Command get projectAll => Command(
     id: 'projectAll',
     label: 'Спроецировать все рёбра',
-    icon: Icons.select_all,
+    icon: BsIcons.projectAll,
     run: c.sketchRefs.edges.isNotEmpty ? () => c.projectAll() : null,
   );
 
-  Command stub(String id, String label, IconData icon, {String? key}) =>
+  Command stub(String id, String label, BsIcon icon, {String? key}) =>
       Command(
         id: id,
         label: label,
@@ -1352,7 +1361,7 @@ class EditorCommands {
     label: c.mode == EditorMode.model
         ? 'Лист с видами модели (JPEG)'
         : 'Сохранить JPEG',
-    icon: Icons.image_outlined,
+    icon: BsIcons.export,
     keyLabel: 'Ctrl+E',
     keys: const [SingleActivator(LogicalKeyboardKey.keyE, control: true)],
     run: onExport,
@@ -1361,7 +1370,7 @@ class EditorCommands {
   Command get shortcutsHelp => Command(
     id: 'help',
     label: 'Все клавиши',
-    icon: Icons.keyboard_outlined,
+    icon: BsIcons.help,
     keyLabel: 'F1',
     keys: const [
       SingleActivator(LogicalKeyboardKey.f1),
@@ -1373,7 +1382,7 @@ class EditorCommands {
   Command get settings => Command(
     id: 'settings',
     label: 'Настройки',
-    icon: Icons.tune,
+    icon: BsIcons.settings,
     keyLabel: 'Ctrl+,',
     keys: const [SingleActivator(LogicalKeyboardKey.comma, control: true)],
     run: onSettings,
@@ -1382,7 +1391,7 @@ class EditorCommands {
   Command get browser => Command(
     id: 'browser',
     label: 'Браузер модели',
-    icon: Icons.account_tree_outlined,
+    icon: BsIcons.browser,
     keyLabel: 'Ctrl+B',
     keys: const [SingleActivator(LogicalKeyboardKey.keyB, control: true)],
     active: browserOpen,
@@ -1392,7 +1401,7 @@ class EditorCommands {
   Command get agent => Command(
     id: 'agent',
     label: 'Агент',
-    icon: Icons.smart_toy_outlined,
+    icon: BsIcons.agent,
     keyLabel: 'Ctrl+Shift+A',
     keys: const [
       SingleActivator(LogicalKeyboardKey.keyA, control: true, shift: true),
@@ -1404,7 +1413,7 @@ class EditorCommands {
   Command get parameters => Command(
     id: 'params',
     label: 'Параметры',
-    icon: Icons.functions,
+    icon: BsIcons.params,
     keyLabel: 'Ctrl+P',
     keys: const [SingleActivator(LogicalKeyboardKey.keyP, control: true)],
     run: onParams,
@@ -1413,7 +1422,7 @@ class EditorCommands {
   Command get sliders => Command(
     id: 'sliders',
     label: 'Слайдеры параметров',
-    icon: TablerIcons.adjustments,
+    icon: BsIcons.sliders,
     keyLabel: 'Ctrl+L',
     keys: const [SingleActivator(LogicalKeyboardKey.keyL, control: true)],
     active: c.floatingSliders.isNotEmpty,
@@ -1423,7 +1432,7 @@ class EditorCommands {
   Command get fit => Command(
     id: 'fit',
     label: 'Показать всё',
-    icon: Icons.fit_screen_outlined,
+    icon: BsIcons.fit,
     keyLabel: 'Home',
     keys: const [SingleActivator(LogicalKeyboardKey.home)],
     run: onFit,
@@ -1443,7 +1452,7 @@ class EditorCommands {
   Command get realSize => Command(
     id: 'realSize',
     label: 'Натуральная величина',
-    icon: Icons.straighten,
+    icon: BsIcons.realSize,
     keyLabel: 'Shift+1',
     keys: const [SingleActivator(LogicalKeyboardKey.digit1, shift: true)],
     run: onRealSize,
@@ -1452,7 +1461,7 @@ class EditorCommands {
   Command get save => Command(
     id: 'save',
     label: 'Сохранить',
-    icon: Icons.save_outlined,
+    icon: BsIcons.save,
     keyLabel: 'Ctrl+S',
     keys: const [SingleActivator(LogicalKeyboardKey.keyS, control: true)],
     run: () => c.save(),
@@ -1461,14 +1470,14 @@ class EditorCommands {
   Command get back => Command(
     id: 'back',
     label: 'К проектам',
-    icon: Icons.arrow_back,
+    icon: BsIcons.back,
     run: onBack,
   );
 
   Command get repeat => Command(
     id: 'repeat',
     label: 'Повторить инструмент',
-    icon: Icons.replay,
+    icon: BsIcons.repeat,
     keyLabel: 'Пробел',
     keys: const [SingleActivator(LogicalKeyboardKey.space)],
     run: sketch ? c.repeatLastTool : null,
@@ -1477,12 +1486,12 @@ class EditorCommands {
   /// Группы ленты (вкладки, крупные кнопки, меню с разделами и подменю).
   List<CommandGroup> get groups {
     MenuEntry e(Command c) => MenuEntry(c);
-    Command st(String id, String label, IconData icon) => stub(id, label, icon);
+    Command st(String id, String label, BsIcon icon) => stub(id, label, icon);
     if (sketch) {
       return [
         CommandGroup.ribbon(
           'Создать',
-          Icons.add_box_outlined,
+          BsIcons.grpCreate,
           tab: 'Чертёж',
           featured: [
             tool(SketchTool.line, key: 'L', k: LogicalKeyboardKey.keyL),
@@ -1498,27 +1507,27 @@ class EditorCommands {
               e(tool(SketchTool.lineMid)),
             ]),
             MenuSection([
-              MenuEntry.sub('Прямоугольник', TablerIcons.rectangle, [
+              MenuEntry.sub('Прямоугольник', BsIcons.groupRect, [
                 for (final t in rectTools) tool(t, group: 'Прямоугольник'),
               ]),
-              MenuEntry.sub('Окружность', TablerIcons.circle, [
+              MenuEntry.sub('Окружность', BsIcons.groupCircle, [
                 for (final t in circleTools) tool(t, group: 'Окружность'),
               ]),
-              MenuEntry.sub('Дуга', TablerIcons.vector_bezier, [
+              MenuEntry.sub('Дуга', BsIcons.groupArc, [
                 for (final t in arcTools) tool(t, group: 'Дуга'),
               ]),
-              MenuEntry.sub('Многоугольник', TablerIcons.hexagon, [
+              MenuEntry.sub('Многоугольник', BsIcons.toolPolygon, [
                 tool(SketchTool.polygon, key: 'G'),
               ]),
               e(tool(SketchTool.ellipse)),
-              MenuEntry.sub('Паз', TablerIcons.pill, [
+              MenuEntry.sub('Паз', BsIcons.groupSlot, [
                 tool(SketchTool.slot, group: 'Слот'),
                 tool(SketchTool.arcSlot, group: 'Слот'),
               ]),
               e(tool(SketchTool.spline)),
               e(tool(SketchTool.conic)),
               e(tool(SketchTool.point)),
-              e(st('text', 'Текст', TablerIcons.typography)),
+              e(st('text', 'Текст', BsIcons.text)),
             ]),
             MenuSection([
               e(mirror),
@@ -1527,7 +1536,7 @@ class EditorCommands {
               e(patternPath),
             ]),
             MenuSection([
-              MenuEntry.sub('Проекция', TablerIcons.arrow_bar_to_down, [
+              MenuEntry.sub('Проекция', BsIcons.project, [
                 project,
                 projectAll,
               ]),
@@ -1538,7 +1547,7 @@ class EditorCommands {
         ),
         CommandGroup.ribbon(
           'Изменить',
-          Icons.content_cut,
+          BsIcons.grpModify,
           tab: 'Чертёж',
           featured: [skFillet, skTrim, skOffset, construction, delete],
           sections: [
@@ -1557,7 +1566,7 @@ class EditorCommands {
         ),
         CommandGroup.ribbon(
           'Ограничения',
-          Icons.link,
+          BsIcons.grpConstraints,
           tab: 'Чертёж',
           featured: [
             for (final t in const [
@@ -1591,7 +1600,7 @@ class EditorCommands {
         ),
         CommandGroup.ribbon(
           'Проверить',
-          Icons.rule,
+          BsIcons.grpCheck,
           tab: 'Чертёж',
           featured: [measure],
           sections: [
@@ -1600,7 +1609,7 @@ class EditorCommands {
         ),
         CommandGroup.ribbon(
           'Завершить чертёж',
-          Icons.check,
+          BsIcons.accept,
           tab: 'Чертёж',
           featured: [transition],
           sections: const [],
@@ -1610,7 +1619,7 @@ class EditorCommands {
     return [
       CommandGroup.ribbon(
         'Создать',
-        Icons.add_box_outlined,
+        BsIcons.grpCreate,
         tab: 'Тело',
         featured: [newSketch, extrude, revolve, hole, box],
         sections: [
@@ -1620,16 +1629,16 @@ class EditorCommands {
             e(revolve),
             e(sweep),
             e(loft),
-            e(st('rib', 'Ребро жёсткости', TablerIcons.wall)),
-            e(st('web', 'Сетка рёбер', TablerIcons.grid_dots)),
-            e(st('emboss', 'Тиснение', TablerIcons.letter_t)),
+            e(st('rib', 'Ребро жёсткости', BsIcons.rib)),
+            e(st('web', 'Сетка рёбер', BsIcons.web)),
+            e(st('emboss', 'Тиснение', BsIcons.emboss)),
           ]),
           MenuSection([
             e(hole),
-            e(st('thread', 'Резьба', TablerIcons.wave_sine)),
+            e(st('thread', 'Резьба', BsIcons.thread)),
           ]),
           MenuSection([
-            MenuEntry.sub('Примитив', TablerIcons.cube, [
+            MenuEntry.sub('Примитив', BsIcons.primitives, [
               box,
               cylinder,
               sphere,
@@ -1640,7 +1649,7 @@ class EditorCommands {
             e(pipe),
           ]),
           MenuSection([
-            MenuEntry.sub('Массив', TablerIcons.grid_dots, [
+            MenuEntry.sub('Массив', BsIcons.patterns, [
               patternLinear,
               patternCircularBody,
               patternPathBody,
@@ -1652,7 +1661,7 @@ class EditorCommands {
       ),
       CommandGroup.ribbon(
         'Изменить',
-        Icons.auto_fix_normal_outlined,
+        BsIcons.grpModify,
         tab: 'Тело',
         featured: [offsetFace, fillet, chamfer, shell, move, paint],
         sections: [
@@ -1661,23 +1670,23 @@ class EditorCommands {
           MenuSection([
             e(scaleBody),
             e(boolean),
-            e(st('replaceFace', 'Заменить грань', TablerIcons.replace)),
-            e(st('splitFace', 'Разделить грань', TablerIcons.slice)),
+            e(st('replaceFace', 'Заменить грань', BsIcons.replaceFace)),
+            e(st('splitFace', 'Разделить грань', BsIcons.splitFace)),
             e(split),
             e(
-              st('silhouette', 'Разделить по силуэту', TablerIcons.perspective),
+              st('silhouette', 'Разделить по силуэту', BsIcons.silhouette),
             ),
           ]),
           MenuSection([
             e(move),
-            e(st('align', 'Выровнять', TablerIcons.layout_align_left)),
+            e(st('align', 'Выровнять', BsIcons.align)),
           ]),
           MenuSection([e(paint)]),
         ],
       ),
       CommandGroup.ribbon(
         'Построить',
-        Icons.layers_outlined,
+        BsIcons.grpConstruct,
         tab: 'Тело',
         featured: [plane, axis, datumPoint],
         sections: [
@@ -1698,30 +1707,30 @@ class EditorCommands {
       ),
       CommandGroup.ribbon(
         'Свет',
-        Icons.light_mode_outlined,
+        BsIcons.grpLight,
         tab: 'Тело',
         featured: [lightLed, lightCandle, lightBody, lightView, shadowCut],
         sections: [
           MenuSection([e(shadowCut)]),
           MenuSection([
             e(lightLed),
-            for (final (id, label) in const [
-              ('led3', 'Светодиод 3 мм'),
-              ('led5', 'Светодиод 5 мм'),
-              ('smd2835', 'Светодиод SMD 2835'),
-              ('smd5050', 'Светодиод SMD 5050'),
-              ('led1w', 'Мощный светодиод 1 Вт'),
-              ('led3w', 'Мощный светодиод 3 Вт'),
+            for (final (id, label, icon) in const [
+              ('led3', 'Светодиод 3 мм', BsIcons.lightLed3),
+              ('led5', 'Светодиод 5 мм', BsIcons.lightLed5),
+              ('smd2835', 'Светодиод SMD 2835', BsIcons.lightSmd2835),
+              ('smd5050', 'Светодиод SMD 5050', BsIcons.lightSmd5050),
+              ('led1w', 'Мощный светодиод 1 Вт', BsIcons.lightLed1w),
+              ('led3w', 'Мощный светодиод 3 Вт', BsIcons.lightLed3w),
             ])
-              e(light(id, label, TablerIcons.bulb, kind: 'led', preset: id)),
+              e(light(id, label, icon, kind: 'led', preset: id)),
           ], title: 'Светодиоды'),
           MenuSection([
-            for (final (id, label) in const [
-              ('tealight', 'Чайная свеча'),
-              ('pillar', 'Свеча-столбик'),
+            for (final (id, label, icon) in const [
+              ('tealight', 'Чайная свеча', BsIcons.lightTealight),
+              ('pillar', 'Свеча-столбик', BsIcons.lightPillar),
             ])
               e(
-                light(id, label, TablerIcons.candle, kind: 'candle', preset: id),
+                light(id, label, icon, kind: 'candle', preset: id),
               ),
           ], title: 'Светодиодные свечи'),
           MenuSection([e(lightBody)], title: 'Из модели'),
@@ -1730,7 +1739,7 @@ class EditorCommands {
       ),
       CommandGroup.ribbon(
         'Проверить',
-        Icons.rule,
+        BsIcons.grpCheck,
         tab: 'Тело',
         featured: [measure],
         sections: [
@@ -1740,7 +1749,7 @@ class EditorCommands {
               stub(
                 'section',
                 'Сечение',
-                Icons.vertical_split_outlined,
+                BsIcons.section,
                 key: 'Shift+X',
               ),
             ),
@@ -1749,13 +1758,13 @@ class EditorCommands {
       ),
       CommandGroup.ribbon(
         'Вставить',
-        Icons.input,
+        BsIcons.grpInsert,
         tab: 'Тело',
         featured: [picture, drawing, exportStl],
         sections: [
           MenuSection([e(picture), e(image)]),
           MenuSection([
-            e(st('import', 'Импорт STL или STEP', TablerIcons.file_import)),
+            e(st('import', 'Импорт STL или STEP', BsIcons.import)),
           ]),
           MenuSection([e(drawing), e(exportStl), e(export3mf)]),
           MenuSection([e(modelText), e(projectFile)]),

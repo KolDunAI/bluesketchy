@@ -15,6 +15,7 @@ import '../core/core_api.dart';
 import '../export/save_file.dart';
 import 'card_actions.dart';
 import 'project_library.dart';
+import '../widgets/bs_icons.dart';
 
 /// Экран проектов: сетка превью-синек, поиск, «Новый чертёж» — главное
 /// действие с фокусом при открытии (Ctrl+N).
@@ -82,9 +83,9 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         GlassMenuItem(
           value: 'import',
           label: 'Импорт файла проекта (.bsk)',
-          icon: Icons.file_open_outlined,
+          icon: BsIcons.openProject,
         ),
-        GlassMenuItem(value: 'settings', label: 'Настройки', icon: Icons.tune),
+        GlassMenuItem(value: 'settings', label: 'Настройки', icon: BsIcons.settings),
       ],
     );
     if (!mounted) return;
@@ -143,7 +144,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                           !widget.library.loading
                                       ? Center(
                                           child: GlassButton(
-                                            icon: Icons.add,
+                                            icon: StdIcons.add,
                                             label: 'Новый чертёж',
                                             tooltip: 'Новый чертёж (Ctrl+N)',
                                             primary: true,
@@ -243,7 +244,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                   child: Row(
                                     children: [
                                       if (wide) ...[
-                                        Icon(Icons.architecture, color: p.text),
+                                        BsIconView(BsIcons.grpConstruct, color: p.text),
                                         const SizedBox(width: 8),
                                         Text(
                                           'BlueSketch',
@@ -258,7 +259,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                       Expanded(
                                         child: TextField(
                                           decoration: const InputDecoration(
-                                            prefixIcon: Icon(Icons.search),
+                                            prefixIcon: BsIconView(BsIcons.search),
                                             hintText: 'Поиск проектов',
                                             border: InputBorder.none,
                                           ),
@@ -270,19 +271,19 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                         CloudButton(sync: CloudSync.instance!),
                                       if (widget.agent != null)
                                         GlassButton(
-                                          icon: Icons.smart_toy_outlined,
+                                          icon: BsIcons.agent,
                                           tooltip: 'Агент (Ctrl+Shift+A)',
                                           active: _agentOpen,
                                           onPressed: _toggleAgent,
                                         ),
                                       if (wide) ...[
                                         GlassButton(
-                                          icon: Icons.file_open_outlined,
+                                          icon: BsIcons.openProject,
                                           tooltip: 'Импорт файла проекта (.bsk)',
                                           onPressed: _import,
                                         ),
                                         GlassButton(
-                                          icon: Icons.tune,
+                                          icon: BsIcons.settings,
                                           tooltip: 'Настройки (Ctrl+,)',
                                           onPressed: () => showSettingsSheet(
                                             context,
@@ -292,14 +293,14 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                       ] else
                                         Builder(
                                           builder: (context) => GlassButton(
-                                            icon: Icons.more_vert,
+                                            icon: StdIcons.moreVert,
                                             tooltip: 'Импорт и настройки',
                                             onPressed: () => _more(context),
                                           ),
                                         ),
                                       const SizedBox(width: 4),
                                       GlassButton(
-                                        icon: Icons.add,
+                                        icon: StdIcons.add,
                                         label: wide ? 'Новый чертёж' : null,
                                         tooltip: 'Новый чертёж (Ctrl+N)',
                                         primary: true,
@@ -490,8 +491,8 @@ class ProjectCardFace extends StatelessWidget {
                     )
                   : Container(
                       color: BlueprintColors.day.background,
-                      child: const Icon(
-                        Icons.grid_on,
+                      child: const BsIconView(
+                        BsIcons.displayDrawing,
                         color: Colors.white54,
                         size: 40,
                       ),

@@ -11,6 +11,7 @@ import 'cloud_store.dart';
 import 'cloud_sync.dart';
 import 'google_auth.dart';
 import 'webdav.dart';
+import '../widgets/bs_icons.dart';
 
 String cloudStatusText(CloudSync cs) {
   String hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -32,10 +33,10 @@ class CloudButton extends StatelessWidget {
         listenable: sync,
         builder: (context, _) {
           final icon = switch (sync.status) {
-            _ when !sync.connected => Icons.cloud_off_outlined,
-            CloudStatus.syncing => Icons.cloud_sync_outlined,
-            CloudStatus.error => Icons.cloud_off_outlined,
-            _ => Icons.cloud_done_outlined,
+            _ when !sync.connected => BsIcons.cloudOff,
+            CloudStatus.syncing => BsIcons.cloudSync,
+            CloudStatus.error => BsIcons.cloudOff,
+            _ => BsIcons.cloudOk,
           };
           return Padding(
             padding: const EdgeInsets.only(right: 4),
@@ -221,7 +222,7 @@ class _CloudDialogState extends State<_CloudDialog> {
             child: TextButton.icon(
               key: const ValueKey('cloud-google-client'),
               onPressed: _busy ? null : _pickClient,
-              icon: const Icon(Icons.key_outlined, size: 18),
+              icon: const BsIconView(BsIcons.chatKey, size: 18),
               label: Text(_client == null ? 'Выбрать файл клиента…' : 'Заменить файл клиента…'),
             ),
           ),

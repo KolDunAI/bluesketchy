@@ -5,6 +5,7 @@ import '../cloud/cloud_sync.dart';
 import '../state/app_settings.dart';
 import 'screen_calibration.dart';
 import '../widgets/glass.dart';
+import '../widgets/bs_icons.dart';
 
 /// Настройки: тема, лёгкий режим, «только стилус», автозапуск выдавливания.
 Future<void> showSettingsSheet(BuildContext context, AppSettings s) {
@@ -28,7 +29,7 @@ Future<void> showSettingsSheet(BuildContext context, AppSettings s) {
                   const Text('Настройки', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
                   ListTile(
-                    leading: const Icon(Icons.brightness_6_outlined),
+                    leading: const BsIconView(BsIcons.theme),
                     title: const Text('Тема'),
                     trailing: SegmentedButton<ThemeMode>(
                       segments: const [
@@ -42,14 +43,14 @@ Future<void> showSettingsSheet(BuildContext context, AppSettings s) {
                   ),
                   Builder(
                     builder: (ctx) => ListTile(
-                      leading: const Icon(Icons.straighten),
+                      leading: const BsIconView(BsIcons.realSize),
                       title: const Text('Калибровка экрана по линейке'),
                       subtitle: Text(describeScale(ctx, s)),
                       onTap: () => ScreenScale.calibrate(ctx, s),
                     ),
                   ),
                   SwitchListTile(
-                    secondary: const Icon(Icons.speed_outlined),
+                    secondary: const BsIconView(BsIcons.speed),
                     title: const Text('Лёгкий режим'),
                     subtitle: Text(s.lightModeManual == null
                         ? 'Автоматически: ${s.lightMode ? 'включён (медленный кадр)' : 'выключен'}'
@@ -66,7 +67,7 @@ Future<void> showSettingsSheet(BuildContext context, AppSettings s) {
                       ),
                     ),
                   SwitchListTile(
-                    secondary: const Icon(Icons.edit_outlined),
+                    secondary: const BsIconView(BsIcons.edit),
                     title: const Text('Только стилус'),
                     subtitle: const Text('Палец только двигает вид, рисует стилус'),
                     value: s.stylusOnly,
@@ -78,7 +79,7 @@ Future<void> showSettingsSheet(BuildContext context, AppSettings s) {
                       builder: (context, _) {
                         final cs = CloudSync.instance!;
                         return ListTile(
-                          leading: const Icon(Icons.cloud_outlined),
+                          leading: const BsIconView(BsIcons.cloud),
                           title: const Text('Облако'),
                           subtitle: Text(cloudStatusText(cs)),
                           trailing: const Icon(Icons.chevron_right),
@@ -87,7 +88,7 @@ Future<void> showSettingsSheet(BuildContext context, AppSettings s) {
                       },
                     ),
                   SwitchListTile(
-                    secondary: const Icon(Icons.unfold_more_double),
+                    secondary: const BsIconView(BsIcons.extrude),
                     title: const Text('Выдавливание после первого чертежа'),
                     subtitle: const Text('«Принять чертёж» сразу открывает «Выдавить»'),
                     value: s.autoExtrude,

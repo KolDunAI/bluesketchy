@@ -19,6 +19,7 @@ import 'value_field.dart';
 import 'array_panel.dart' show ArrayPreset;
 import 'commands.dart';
 import 'paint_panel.dart' show ColorSwatchButton;
+import '../widgets/bs_icons.dart';
 
 /// Кнопка команды: подпись — если есть место, иначе только значок
 /// (лестница сжатия гайда 5.2).
@@ -42,7 +43,6 @@ class CommandButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GlassButton(
     icon: cmd.icon,
-    shape: cmd.shape,
     glyph: cmd.glyph,
     danger: cmd.danger,
     glow: cmd.id == 'accept',
@@ -110,7 +110,7 @@ class EditorHeader extends StatelessWidget {
               if (cmds.onAgent != null) CommandButton(cmds.agent),
               const SizedBox(width: 4),
               GlassButton(
-                icon: toolbarOpen ? Icons.expand_less : Icons.handyman_outlined,
+                icon: toolbarOpen ? StdIcons.expandLess : BsIcons.tools,
                 label: labels ? 'Инструменты' : null,
                 tooltip: toolbarOpen ? 'Свернуть инструменты' : 'Инструменты',
                 active: toolbarOpen,
@@ -119,8 +119,8 @@ class EditorHeader extends StatelessWidget {
               if (toolbarOpen && wc != WidthClass.narrow)
                 GlassButton(
                   icon: toolbarPinned
-                      ? Icons.push_pin
-                      : Icons.push_pin_outlined,
+                      ? BsIcons.pinned
+                      : BsIcons.pin,
                   tooltip: toolbarPinned
                       ? 'Открепить панель'
                       : 'Закрепить панель',
@@ -154,12 +154,12 @@ class EditorHeader extends StatelessWidget {
                 const Spacer(),
               Tooltip(
                 message: saveLabel,
-                child: Icon(
+                child: BsIconView(
                   c.saving
-                      ? Icons.cloud_sync_outlined
+                      ? BsIcons.cloudSync
                       : c.doc.isDirty
-                      ? Icons.cloud_queue
-                      : Icons.cloud_done_outlined,
+                      ? BsIcons.cloudDirty
+                      : BsIcons.cloudOk,
                   size: 18,
                   color: p.textMuted,
                   semanticLabel: saveLabel,
@@ -219,7 +219,7 @@ class TopToolbar extends StatelessWidget {
       ? null
       : GlassButton(
           key: const ValueKey('toolbarPin'),
-          icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
+          icon: pinned ? BsIcons.pinned : BsIcons.pin,
           tooltip: pinned ? 'Открепить панель' : 'Закрепить панель',
           active: pinned,
           small: true,
@@ -487,7 +487,7 @@ class _RibbonGroup extends StatelessWidget {
       : null;
 
   Widget _item(BuildContext context, Command c) => MenuItemButton(
-    leadingIcon: Icon(c.icon, size: 20),
+    leadingIcon: BsIconView(c.icon, size: 20),
     trailingIcon: c.keyLabel == null
         ? null
         : Text(c.keyLabel!, style: const TextStyle(fontSize: 12)),
@@ -541,7 +541,7 @@ class _RibbonGroup extends StatelessWidget {
           menu.add(
             SubmenuButton(
               menuStyle: style,
-              leadingIcon: Icon(it.icon, size: 20),
+              leadingIcon: BsIconView(it.icon!, size: 20),
               style: const ButtonStyle(
                 minimumSize: WidgetStatePropertyAll(Size(240, 44)),
               ),
@@ -568,7 +568,6 @@ class _RibbonGroup extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 1),
                 child: GlassButton(
                   icon: c.icon,
-                  shape: c.shape,
                   glyph: c.glyph,
                   danger: c.danger,
                   glow: c.id == 'accept',
@@ -657,7 +656,7 @@ class _GroupMenu extends StatelessWidget {
       menuChildren: [
         for (final cmd in group.commands)
           MenuItemButton(
-            leadingIcon: Icon(cmd.icon, size: 20),
+            leadingIcon: BsIconView(cmd.icon, size: 20),
             trailingIcon: cmd.keyLabel == null
                 ? null
                 : Text(cmd.keyLabel!, style: const TextStyle(fontSize: 12)),
@@ -739,7 +738,7 @@ class SelectionFilterBar extends StatelessWidget {
       if (cmds.c.hasSelection)
         GlassButton(
           key: const ValueKey('clearSelection'),
-          icon: Icons.deselect,
+          icon: BsIcons.clearSelection,
           tooltip: 'Снять выделение',
           small: true,
           danger: true,
@@ -865,7 +864,7 @@ class AdaptivePanel extends StatelessWidget {
     final looks = <Object>{};
     return [
       for (final c in list)
-        if (ids.add(c.id) && looks.add(c.glyph ?? c.shape ?? c.icon)) c,
+        if (ids.add(c.id) && looks.add(c.glyph ?? c.icon)) c,
     ];
   }
 
@@ -897,7 +896,7 @@ class AdaptivePanel extends StatelessWidget {
         cmds.stub(
           'section',
           'Сечение',
-          Icons.view_agenda_outlined,
+          BsIcons.section,
           key: 'Shift+X',
         ),
       ];
@@ -972,11 +971,11 @@ class AdaptivePanel extends StatelessWidget {
   }
 
   List<Command> get settings {
-    final t = {for (final c in tools) c.glyph ?? c.shape ?? c.icon};
+    final t = {for (final c in tools) c.glyph ?? c.icon};
     return unique([
       // на телефоне в шапке нет места: слайдеры — первыми в полосе
       if (horizontal && cmds.onSliders != null) cmds.sliders,
-      ..._settings.where((c) => !t.contains(c.glyph ?? c.shape ?? c.icon)),
+      ..._settings.where((c) => !t.contains(c.glyph ?? c.icon)),
     ]);
   }
 
@@ -1281,7 +1280,6 @@ class _DockState extends State<Dock> {
         }
         return GlassButton(
           icon: it.cmd.icon,
-          shape: it.cmd.shape,
           glyph: it.cmd.glyph,
           danger: it.cmd.danger,
           glow: it.cmd.id == 'accept',
@@ -1477,7 +1475,7 @@ class _OperationPanelState extends State<OperationPanel> {
                           ),
                           if (op.usesEdges && op.edges.isNotEmpty)
                             GlassButton(
-                              icon: Icons.ads_click,
+                              icon: BsIcons.pick,
                               tooltip: 'Выбрать рёбра заново',
                               small: true,
                               onPressed: () =>
@@ -1505,7 +1503,7 @@ class _OperationPanelState extends State<OperationPanel> {
                         ),
                         if (op.edges.isNotEmpty)
                           GlassButton(
-                            icon: Icons.clear_all,
+                            icon: BsIcons.clearList,
                             tooltip: 'Снять выбор рёбер',
                             small: true,
                             onPressed: () =>
@@ -1577,8 +1575,8 @@ class _OperationPanelState extends State<OperationPanel> {
                     const PanelLabel('Грань'),
                     Row(
                       children: [
-                        Icon(
-                          Icons.ads_click,
+                        BsIconView(
+                          BsIcons.pick,
                           size: 16,
                           color: op.face == null
                               ? SemanticColors.warning
@@ -1608,7 +1606,7 @@ class _OperationPanelState extends State<OperationPanel> {
                         children: [
                           for (final (i, f) in op.faceProfiles.toList().indexed)
                             InputChip(
-                              avatar: const Icon(Icons.crop_square, size: 16),
+                              avatar: const BsIconView(BsIcons.fltFaces, size: 16),
                               label: Text('Грань ${i + 1}'),
                               selected: true,
                               onDeleted: () => c.toggleOperationProfile(f),
@@ -1624,7 +1622,7 @@ class _OperationPanelState extends State<OperationPanel> {
                           alignment: Alignment.centerLeft,
                           child: FilterChip(
                             key: ValueKey('picture.${f.id}.$pic'),
-                            avatar: const Icon(Icons.image_outlined, size: 16),
+                            avatar: const BsIconView(BsIcons.picture, size: 16),
                             showCheckmark: false,
                             label: Text(
                               EditorController.picturesIn(regions).length > 1
@@ -1686,7 +1684,7 @@ class _OperationPanelState extends State<OperationPanel> {
                           if (f.type == FeatureType.sketch &&
                               f.id != op.sketchId)
                             ActionChip(
-                              avatar: const Icon(Icons.gesture, size: 16),
+                              avatar: const BsIconView(BsIcons.sweep, size: 16),
                               label: Text(f.name),
                               onPressed: () {
                                 final refs = c.sketchPathRefs(f.id);
@@ -1699,7 +1697,7 @@ class _OperationPanelState extends State<OperationPanel> {
                             ),
                         if (op.path.isNotEmpty)
                           ActionChip(
-                            avatar: const Icon(Icons.clear_all, size: 16),
+                            avatar: const BsIconView(BsIcons.clearList, size: 16),
                             label: const Text('Очистить'),
                             onPressed: () =>
                                 c.updateOperation((o) => o.path.clear()),
@@ -1711,8 +1709,8 @@ class _OperationPanelState extends State<OperationPanel> {
                     const PanelLabel('Ось'),
                     Row(
                       children: [
-                        Icon(
-                          Icons.ads_click,
+                        BsIconView(
+                          BsIcons.pick,
                           size: 16,
                           color: op.axis == null
                               ? SemanticColors.warning
@@ -1738,7 +1736,7 @@ class _OperationPanelState extends State<OperationPanel> {
                       children: [
                         const Expanded(child: PanelLabel('Угол')),
                         GlassButton(
-                          icon: Icons.swap_horiz,
+                          icon: BsIcons.flip,
                           tooltip: op.reverse
                               ? 'Вращение в обратную сторону'
                               : 'Реверс направления вращения',
@@ -1753,9 +1751,9 @@ class _OperationPanelState extends State<OperationPanel> {
                       context,
                       op.angleType == 'two' ? 'angle' : op.angleType,
                       const [
-                        ('full', 'Полный оборот', Icons.threesixty),
-                        ('angle', 'Задать угол', Icons.architecture),
-                        ('range', 'От и до', Icons.donut_large),
+                        ('full', 'Полный оборот', BsIcons.revFull),
+                        ('angle', 'Задать угол', BsIcons.revAngle),
+                        ('range', 'От и до', BsIcons.revRange),
                       ],
                       (v) => c.updateOperation((o) {
                         o.angleType = v;
@@ -1818,14 +1816,14 @@ class _OperationPanelState extends State<OperationPanel> {
                           }),
                         ),
                         ChoiceChip(
-                          avatar: const Icon(Icons.ads_click, size: 16),
+                          avatar: const BsIconView(BsIcons.pick, size: 16),
                           label: const Text('Вдоль…'),
                           selected: op.pickingDir || op.directionRef != null,
                           onSelected: (_) =>
                               c.updateOperation((o) => o.pickingDir = true),
                         ),
                         ActionChip(
-                          avatar: const Icon(Icons.gesture, size: 16),
+                          avatar: const BsIconView(BsIcons.sweep, size: 16),
                           label: const Text('По пути…'),
                           tooltip: 'Выдавить вдоль кривой: линии, дуги чертежей и рёбра модели',
                           onPressed: c.extrudeAlongPath,
@@ -1842,9 +1840,9 @@ class _OperationPanelState extends State<OperationPanel> {
                       context,
                       op.extent,
                       const [
-                        ('distance', 'Расстояние', Icons.straighten),
-                        ('to', 'До объекта', Icons.vertical_align_top),
-                        ('through_all', 'Насквозь', Icons.all_inclusive),
+                        ('distance', 'Расстояние', BsIcons.extDistance),
+                        ('to', 'До объекта', BsIcons.extTo),
+                        ('through_all', 'Насквозь', BsIcons.extThrough),
                       ],
                       (v) => c.updateOperation((o) {
                         o.extent = v;
@@ -1882,7 +1880,7 @@ class _OperationPanelState extends State<OperationPanel> {
                               }),
                             ),
                           ChoiceChip(
-                            avatar: const Icon(Icons.ads_click, size: 16),
+                            avatar: const BsIconView(BsIcons.pick, size: 16),
                             label: const Text('Грань…'),
                             selected: op.pickTarget == 'to',
                             onSelected: (v) => c.updateOperation(
@@ -1966,8 +1964,8 @@ class _OperationPanelState extends State<OperationPanel> {
                                     ),
                                   ),
                                 const SizedBox(width: 6),
-                                Icon(
-                                  Icons.swap_horiz,
+                                BsIconView(
+                                  BsIcons.scrub,
                                   size: 18,
                                   color: p.textMuted,
                                 ),
@@ -2004,7 +2002,7 @@ class _OperationPanelState extends State<OperationPanel> {
                       children: [
                         const Expanded(child: PanelLabel('Сторона')),
                         GlassButton(
-                          icon: Icons.swap_vert,
+                          icon: BsIcons.flip,
                           tooltip: 'Сместить в другую сторону',
                           small: true,
                           active: op.negativeOffset,
@@ -2019,7 +2017,7 @@ class _OperationPanelState extends State<OperationPanel> {
                       children: [
                         const Expanded(child: PanelLabel('Направление')),
                         GlassButton(
-                          icon: Icons.swap_vert,
+                          icon: BsIcons.flip,
                           tooltip: 'Перевернуть',
                           small: true,
                           active: op.flip,
@@ -2030,16 +2028,16 @@ class _OperationPanelState extends State<OperationPanel> {
                     ),
                   if (isExtrude)
                     _choice(context, op.direction, const [
-                      ('one', 'Одна сторона', Icons.north),
-                      ('symmetric', 'Симметрично', Icons.unfold_more),
+                      ('one', 'Одна сторона', BsIcons.extOne),
+                      ('symmetric', 'Симметрично', BsIcons.extSymmetric),
                     ], (v) => c.updateOperation((o) => o.direction = v)),
                   if (op.usesProfiles) const PanelLabel('Результат'),
                   if (op.usesProfiles)
                     _choice(context, op.operation, const [
-                      ('new', 'Новое тело', Icons.add_box_outlined),
-                      ('join', 'Присоединить', Icons.join_full),
-                      ('cut', 'Вырезать', Icons.content_cut),
-                      ('intersect', 'Пересечь', Icons.join_inner),
+                      ('new', 'Новое тело', BsIcons.opNew),
+                      ('join', 'Присоединить', BsIcons.opJoin),
+                      ('cut', 'Вырезать', BsIcons.opCut),
+                      ('intersect', 'Пересечь', BsIcons.opIntersect),
                     ], (v) => c.updateOperation((o) => o.operation = v)),
                   if (isExtrude || isRevolve)
                     ..._fnSection(
@@ -2053,7 +2051,7 @@ class _OperationPanelState extends State<OperationPanel> {
                   if (isExtrude)
                     TextButton.icon(
                       onPressed: () => setState(() => _more = !_more),
-                      icon: Icon(_more ? Icons.expand_less : Icons.expand_more),
+                      icon: BsIconView(_more ? StdIcons.expandLess : StdIcons.expandMore),
                       label: const Text('Ещё'),
                     ),
                   AnimatedSize(
@@ -2084,13 +2082,13 @@ class _OperationPanelState extends State<OperationPanel> {
                                   context,
                                   op.thinSide,
                                   const [
-                                    ('inside', 'Внутрь', Icons.border_inner),
+                                    ('inside', 'Внутрь', BsIcons.thinInside),
                                     (
                                       'center',
                                       'По центру',
-                                      Icons.border_vertical,
+                                      BsIcons.thinCenter,
                                     ),
-                                    ('outside', 'Наружу', Icons.border_outer),
+                                    ('outside', 'Наружу', BsIcons.thinOutside),
                                   ],
                                   (v) =>
                                       c.updateOperation((o) => o.thinSide = v),
@@ -2129,13 +2127,13 @@ class _OperationPanelState extends State<OperationPanel> {
                                     context,
                                     op.taperLink,
                                     const [
-                                      ('same', 'Одинаково', Icons.drag_handle),
+                                      ('same', 'Одинаково', BsIcons.taperSame),
                                       (
                                         'opposite',
                                         'Зеркально',
-                                        Icons.swap_horiz,
+                                        BsIcons.taperOpposite,
                                       ),
-                                      ('separate', 'Раздельно', Icons.tune),
+                                      ('separate', 'Раздельно', BsIcons.taperSeparate),
                                     ],
                                     (v) => c.updateOperation(
                                       (o) => o.taperLink = v,
@@ -2177,7 +2175,7 @@ class _OperationPanelState extends State<OperationPanel> {
             children: [
               Expanded(
                 child: GlassButton(
-                  icon: Icons.close,
+                  icon: BsIcons.close,
                   label: 'Отмена',
                   tooltip: 'Отмена (Esc)',
                   expand: true,
@@ -2188,7 +2186,7 @@ class _OperationPanelState extends State<OperationPanel> {
               const SizedBox(width: 8),
               Expanded(
                 child: GlassButton(
-                  icon: Icons.check,
+                  icon: BsIcons.apply,
                   label: 'Готово',
                   tooltip: 'Готово (Enter)',
                   primary: true,
@@ -2209,8 +2207,8 @@ class _OperationPanelState extends State<OperationPanel> {
     final p = GlassPalette.of(context);
     return Row(
       children: [
-        Icon(
-          Icons.ads_click,
+        BsIconView(
+          BsIcons.pick,
           size: 16,
           color: warn ? SemanticColors.warning : p.textMuted,
         ),
@@ -2242,7 +2240,7 @@ class _OperationPanelState extends State<OperationPanel> {
     const SizedBox(height: 6),
     TextButton.icon(
       onPressed: () => setState(() => _showFns = !_showFns),
-      icon: Icon(_showFns ? Icons.expand_less : Icons.expand_more),
+      icon: BsIconView(_showFns ? StdIcons.expandLess : StdIcons.expandMore),
       label: const Text('Функции'),
     ),
     if (_showFns) ...[
@@ -2276,7 +2274,7 @@ class _OperationPanelState extends State<OperationPanel> {
                     IconButton(
                       tooltip: pr.label,
                       visualDensity: VisualDensity.compact,
-                      icon: Icon(pr.icon, size: 18),
+                      icon: BsIconView(pr.icon, size: 18),
                       onPressed: () =>
                           c.updateOperation((o) => store[k] = pr.formula(k)),
                     ),
@@ -2314,9 +2312,9 @@ class _OperationPanelState extends State<OperationPanel> {
         ),
         const PanelLabel('Операция'),
         _choice(context, op.operation == 'new' ? 'join' : op.operation, const [
-          ('join', 'Объединить', Icons.join_full),
-          ('cut', 'Вычесть', Icons.content_cut),
-          ('intersect', 'Пересечь', Icons.join_inner),
+          ('join', 'Объединить', BsIcons.opJoin),
+          ('cut', 'Вычесть', BsIcons.opCut),
+          ('intersect', 'Пересечь', BsIcons.opIntersect),
         ], (v) => c.updateOperation((o) => o.operation = v)),
         SwitchListTile(
           dense: true,
@@ -2341,7 +2339,7 @@ class _OperationPanelState extends State<OperationPanel> {
             }),
           ),
         ChoiceChip(
-          avatar: const Icon(Icons.ads_click, size: 16),
+          avatar: const BsIconView(BsIcons.pick, size: 16),
           label: const Text('Грань…'),
           selected: op.pickingPlane,
           onSelected: (v) => c.updateOperation((o) => o.pickingPlane = v),
@@ -2351,8 +2349,8 @@ class _OperationPanelState extends State<OperationPanel> {
     List<Widget> result() => [
       const PanelLabel('Результат'),
       _choice(context, op.operation == 'join' ? 'join' : 'new', const [
-        ('new', 'Отдельные тела', Icons.add_box_outlined),
-        ('join', 'Объединить', Icons.join_full),
+        ('new', 'Отдельные тела', BsIcons.opNew),
+        ('join', 'Объединить', BsIcons.opJoin),
       ], (v) => c.updateOperation((o) => o.operation = v)),
     ];
     // функции на копию (0.28): формулы и пресеты
@@ -2438,7 +2436,7 @@ class _OperationPanelState extends State<OperationPanel> {
               for (final f in c.timeline.features)
                 if (f.type == FeatureType.sketch)
                   ActionChip(
-                    avatar: const Icon(Icons.gesture, size: 16),
+                    avatar: const BsIconView(BsIcons.sweep, size: 16),
                     label: Text(f.name),
                     onPressed: () {
                       final refs = c.sketchPathRefs(f.id);
@@ -2546,8 +2544,8 @@ class _OperationPanelState extends State<OperationPanel> {
             ),
             const SizedBox(height: 6),
             _choice(context, op.patCw ? 'cw' : 'ccw', const [
-              ('ccw', 'Против часовой', Icons.rotate_left),
-              ('cw', 'По часовой', Icons.rotate_right),
+              ('ccw', 'Против часовой', BsIcons.ccw),
+              ('cw', 'По часовой', BsIcons.cw),
             ], (v) => c.updateOperation((o) => o.patCw = v == 'cw')),
           ],
           ...functions(),
@@ -2615,7 +2613,7 @@ class _OperationPanelState extends State<OperationPanel> {
   Widget _choice(
     BuildContext context,
     String value,
-    List<(String, String, IconData)> items,
+    List<(String, String, BsIcon)> items,
     ValueChanged<String> onChanged,
   ) {
     return LayoutBuilder(
@@ -2728,7 +2726,6 @@ class _RadialVariantsState extends State<RadialVariants> {
                       delay: Duration(milliseconds: 30 * k),
                       child: GlassButton(
                         icon: v.icon,
-                        shape: v.shape,
                         tooltip: v.tooltip,
                         active: v.active,
                         onPressed: () {
@@ -2752,7 +2749,6 @@ class _RadialVariantsState extends State<RadialVariants> {
     final t = widget.cmd;
     return GlassButton(
       icon: t.icon,
-      shape: t.shape,
       tooltip: '${t.tooltip} — удержание: варианты',
       label: widget.label,
       expand: widget.label != null,
@@ -3022,10 +3018,10 @@ class _DatumSlotRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Icon(
+          BsIconView(
             filled
-                ? Icons.check_circle_outline
-                : (active ? Icons.ads_click : Icons.radio_button_unchecked),
+                ? StdIcons.done
+                : (active ? BsIcons.pick : StdIcons.todo),
             size: 16,
             color: color,
           ),
@@ -3040,7 +3036,7 @@ class _DatumSlotRow extends StatelessWidget {
           ),
           if (filled)
             GlassButton(
-              icon: Icons.close,
+              icon: BsIcons.close,
               tooltip: 'Выбрать заново',
               small: true,
               onPressed: onClear,
@@ -3061,7 +3057,7 @@ class _PickTargets extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = <(String, String, IconData, String, bool, VoidCallback)>[];
+    final items = <(String, String, BsIcon, String, bool, VoidCallback)>[];
     if (op.spec != null) {
       final act = op.activePick;
       for (final f in op.pickFields) {
@@ -3079,19 +3075,19 @@ class _PickTargets extends StatelessWidget {
     } else if (op.pickTargets.isNotEmpty) {
       for (final t in op.pickTargets) {
         final (label, icon, n) = switch (t) {
-          'profiles' => ('Контур', Icons.crop_square, '${op.profiles.length}'),
+          'profiles' => ('Контур', BsIcons.fltContours, '${op.profiles.length}'),
           'direction' => (
             'Направление',
-            Icons.north_east,
+            BsIcons.datumAxisNormal,
             op.directionRef == null ? 'норм.' : '✓',
           ),
           'to' => (
             'До объекта',
-            Icons.vertical_align_top,
+            BsIcons.extTo,
             op.toRef == null ? '—' : '✓',
           ),
-          'axis' => ('Ось', Icons.straight, op.axis == null ? '—' : '✓'),
-          _ => ('Путь', Icons.gesture, '${op.path.length}'),
+          'axis' => ('Ось', BsIcons.axis, op.axis == null ? '—' : '✓'),
+          _ => ('Путь', BsIcons.sweep, '${op.path.length}'),
         };
         items.add((
           t,
@@ -3123,7 +3119,7 @@ class _PickTargets extends StatelessWidget {
               for (final (key, label, icon, n, active, onTap) in items)
                 ChoiceChip(
                   key: ValueKey('pick-$key'),
-                  avatar: Icon(icon, size: 16),
+                  avatar: BsIconView(icon, size: 16),
                   label: Text('$label · $n'),
                   selected: active,
                   onSelected: (_) => onTap(),
@@ -3135,14 +3131,14 @@ class _PickTargets extends StatelessWidget {
     );
   }
 
-  static IconData _icon(FieldKind k) => switch (k) {
-    FieldKind.faces => Icons.crop_square,
-    FieldKind.bodies || FieldKind.body => Icons.view_in_ar_outlined,
-    FieldKind.plane => Icons.layers_outlined,
-    FieldKind.point => Icons.scatter_plot_outlined,
-    FieldKind.path => Icons.gesture,
-    FieldKind.profiles => Icons.filter_none,
-    _ => Icons.ads_click,
+  static BsIcon _icon(FieldKind k) => switch (k) {
+    FieldKind.faces => BsIcons.fltFaces,
+    FieldKind.bodies || FieldKind.body => BsIcons.fltBodies,
+    FieldKind.plane => BsIcons.plane,
+    FieldKind.point => BsIcons.dpoint,
+    FieldKind.path => BsIcons.sweep,
+    FieldKind.profiles => BsIcons.fltContours,
+    _ => BsIcons.pick,
   };
 }
 
@@ -3171,7 +3167,7 @@ class _BrokenRefs extends StatelessWidget {
         children: [
           const Row(
             children: [
-              Icon(Icons.link_off, size: 16, color: SemanticColors.error),
+              BsIconView(BsIcons.unlinkPattern, size: 16, color: SemanticColors.error),
               SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -3198,7 +3194,7 @@ class _BrokenRefs extends StatelessWidget {
                   ),
                   GlassButton(
                     key: ValueKey('replace-${r.ref}'),
-                    icon: Icons.ads_click,
+                    icon: BsIcons.pick,
                     label: c.replacingRef == r.ref ? 'Коснитесь…' : 'Выбрать',
                     tooltip: 'Выбрать заново касанием',
                     small: true,
@@ -3209,7 +3205,7 @@ class _BrokenRefs extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   GlassButton(
-                    icon: Icons.delete_outline,
+                    icon: BsIcons.delete,
                     tooltip: 'Убрать из операции',
                     small: true,
                     danger: true,
@@ -3416,7 +3412,7 @@ class _SpecFields extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   onPressed: () => c.setSpecValue(f.key, null),
-                  icon: const Icon(Icons.close, size: 16),
+                  icon: const BsIconView(BsIcons.close, size: 16),
                   label: const Text('Не задавать'),
                 ),
               ),
@@ -3447,7 +3443,7 @@ class _SpecFields extends StatelessWidget {
                 child: TextButton.icon(
                   key: ValueKey('spec-${f.key}-all'),
                   onPressed: () => c.pickAllRegions(f),
-                  icon: const Icon(Icons.select_all, size: 16),
+                  icon: const BsIconView(BsIcons.selectAll, size: 16),
                   label: Text('Все области (${c.regionIds(0, all).length})'),
                 ),
               ),
@@ -3459,7 +3455,7 @@ class _SpecFields extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   onPressed: () => c.setSpecValue(f.key, <String>[]),
-                  icon: const Icon(Icons.clear_all, size: 16),
+                  icon: const BsIconView(BsIcons.clearList, size: 16),
                   label: const Text('Снять выбор'),
                 ),
               ),
@@ -3662,7 +3658,7 @@ class _RegionListState extends State<RegionList> {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    Icon(Icons.draw_outlined, size: 16, color: p.textMuted),
+                    BsIconView(BsIcons.fltSketches, size: 16, color: p.textMuted),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(

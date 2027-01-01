@@ -5,6 +5,7 @@ import '../export/model_text.dart';
 import '../export/save_file.dart';
 import '../state/editor_controller.dart';
 import '../widgets/glass.dart';
+import '../widgets/bs_icons.dart';
 
 /// Окно «Модель текстом»: история операций, параметры и чертежи в виде
 /// текста — скопировать в буфер или сохранить .txt.
@@ -51,13 +52,13 @@ class _ModelTextDialogState extends State<_ModelTextDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(children: [
-                Icon(Icons.notes, color: p.text),
+                BsIconView(BsIcons.modelText, color: p.text),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text('Модель текстом',
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: p.text)),
                 ),
-                GlassButton(icon: Icons.close, tooltip: 'Закрыть', small: true, onPressed: () => Navigator.pop(context)),
+                GlassButton(icon: BsIcons.close, tooltip: 'Закрыть', small: true, onPressed: () => Navigator.pop(context)),
               ]),
               const SizedBox(height: 8),
               Flexible(
@@ -85,7 +86,7 @@ class _ModelTextDialogState extends State<_ModelTextDialog> {
                 children: [
                   if (_note != null) Text(_note!, style: TextStyle(color: p.textMuted, fontSize: 12)),
                   GlassButton(
-                    icon: Icons.copy,
+                    icon: BsIcons.copy,
                     label: 'Копировать',
                     tooltip: 'Скопировать в буфер обмена',
                     onPressed: () async {
@@ -94,7 +95,7 @@ class _ModelTextDialogState extends State<_ModelTextDialog> {
                     },
                   ),
                   GlassButton(
-                    icon: Icons.save_alt,
+                    icon: BsIcons.save,
                     label: 'Сохранить .txt',
                     tooltip: 'Сохранить в текстовый файл',
                     onPressed: () async {

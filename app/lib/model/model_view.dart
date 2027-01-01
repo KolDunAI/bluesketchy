@@ -20,30 +20,31 @@ export 'pick.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import '../widgets/glass_dialog.dart';
+import '../widgets/bs_icons.dart';
 
 /// Режим отображения модели (сохраняется в настройках).
 enum ModelDisplay {
   /// Серый материал, белые рёбра.
-  shaded('Обычный', Icons.view_in_ar),
+  shaded('Обычный', BsIcons.displayShaded),
 
   /// Как обычный, невидимые рёбра пунктиром.
-  hiddenLines('С невидимыми рёбрами', Icons.layers_outlined),
+  hiddenLines('С невидимыми рёбрами', BsIcons.displayHiddenLines),
 
   /// Чертёж: фон листа, белые линии, невидимые — пунктиром.
-  drawing('Чертёж', Icons.architecture),
+  drawing('Чертёж', BsIcons.displayDrawing),
 
   /// Только заливка: рёбра и очерк не рисуются.
-  noEdges('Без рёбер', Icons.format_color_fill),
+  noEdges('Без рёбер', BsIcons.displayNoEdges),
 
   /// Модель освещают её источники света, с тенями.
-  light('Свет и тени', Icons.light_mode_outlined);
+  light('Свет и тени', BsIcons.displayLight);
 
   /// Режимы, где рисуются рёбра.
   bool get hasEdges => this != noEdges && this != light;
 
   const ModelDisplay(this.label, this.icon);
   final String label;
-  final IconData icon;
+  final BsIcon icon;
 }
 
 /// Камера 3D-вида. Ортогональная по умолчанию (план UI, «Вид»).
@@ -2582,31 +2583,31 @@ class ViewCubeButtons extends StatelessWidget {
             ),
           ),
         GlassButton(
-          icon: Icons.view_in_ar_outlined,
+          icon: BsIcons.viewIso,
           tooltip: 'Изометрия (7)',
           small: true,
           onPressed: () => onView(7),
         ),
         GlassButton(
-          icon: Icons.crop_square,
+          icon: BsIcons.viewFront,
           tooltip: 'Спереди (1)',
           small: true,
           onPressed: () => onView(1),
         ),
         GlassButton(
-          icon: Icons.vertical_align_top,
+          icon: BsIcons.viewTop,
           tooltip: 'Сверху (3)',
           small: true,
           onPressed: () => onView(3),
         ),
         GlassButton(
-          icon: Icons.east,
+          icon: BsIcons.viewRight,
           tooltip: 'Справа (6)',
           small: true,
           onPressed: () => onView(6),
         ),
         GlassButton(
-          icon: Icons.fit_screen,
+          icon: BsIcons.fit,
           tooltip: 'Показать всё (Home)',
           small: true,
           onPressed: onFit,
@@ -2614,7 +2615,7 @@ class ViewCubeButtons extends StatelessWidget {
         if (onRealSize != null)
           GlassButton(
             key: const ValueKey('realSize'),
-            icon: Icons.straighten,
+            icon: BsIcons.realSize,
             tooltip: 'Натуральная величина (1:1 на экране)',
             small: true,
             onPressed: onRealSize,
