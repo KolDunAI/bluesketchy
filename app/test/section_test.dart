@@ -289,7 +289,6 @@ void main() {
               (FontLoader(family)..addFont(Future.value(ByteData.sublistView(File(path).readAsBytesSync())))).load();
           final root = File(Platform.resolvedExecutable).parent.parent.parent.parent.path;
           await font('MaterialIcons', '$root/artifacts/material_fonts/MaterialIcons-Regular.otf');
-          await font('packages/flutter_tabler_icons/tabler-icons', Platform.environment['SECTION_TABLER']!);
           await font('Shot', Platform.environment['SECTION_FONT']!);
           await font('FlutterTest', Platform.environment['SECTION_FONT']!);
         });

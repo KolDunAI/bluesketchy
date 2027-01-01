@@ -5,6 +5,7 @@ import '../state/editor_controller.dart';
 import '../state/op_specs.dart';
 import '../widgets/glass_dialog.dart';
 import 'browser.dart' show featureIcon;
+import '../widgets/bs_icons.dart';
 
 /// Меню ПКМ / удержания для тела, чертежа, плоскости, оси или операции:
 /// видимость, переименование, удаление. Всё отменяется undo.
@@ -22,22 +23,22 @@ Future<void> showObjectMenu(
   final hidden = c.isHidden(featureId);
   final v = await showGlassMenu<String>(context, global, [
     GlassMenuItem.header(f.name, icon: featureIcon(f.type).$1),
-    if (canEdit) const GlassMenuItem(value: 'edit', label: 'Редактировать', icon: Icons.edit_outlined),
+    if (canEdit) const GlassMenuItem(value: 'edit', label: 'Редактировать', icon: BsIcons.edit),
     GlassMenuItem(
       value: 'visible',
       enabled: c.canHide,
       label: hidden ? 'Показать' : 'Скрыть',
-      icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+      icon: hidden ? BsIcons.show : BsIcons.hide,
     ),
     if (c.bodyCount > 0 && (bodyRef != null || c.canPaintFeature(f)))
-      const GlassMenuItem(value: 'paint', label: 'Покрасить', icon: Icons.format_paint_outlined),
+      const GlassMenuItem(value: 'paint', label: 'Покрасить', icon: BsIcons.paint),
     if (bodyRef != null && !c.inOperation)
-      const GlassMenuItem(value: 'light', label: 'Сделать источником света', icon: Icons.light_mode_outlined),
-    const GlassMenuItem(value: 'rename', label: 'Переименовать', icon: Icons.drive_file_rename_outline),
-    GlassMenuItem(value: 'suppress', label: f.suppressed ? 'Включить' : 'Подавить', icon: Icons.block),
-    GlassMenuItem(value: 'delete', label: bodyRef != null ? 'Удалить тело' : 'Удалить', icon: Icons.delete_outline),
+      const GlassMenuItem(value: 'light', label: 'Сделать источником света', icon: BsIcons.lightObject),
+    const GlassMenuItem(value: 'rename', label: 'Переименовать', icon: BsIcons.rename),
+    GlassMenuItem(value: 'suppress', label: f.suppressed ? 'Включить' : 'Подавить', icon: BsIcons.suppress),
+    GlassMenuItem(value: 'delete', label: bodyRef != null ? 'Удалить тело' : 'Удалить', icon: BsIcons.delete),
     if (c.hasSelection)
-      const GlassMenuItem(value: 'clear', label: 'Снять выделение', icon: Icons.deselect, danger: true),
+      const GlassMenuItem(value: 'clear', label: 'Снять выделение', icon: BsIcons.clearSelection, danger: true),
   ]);
   switch (v) {
     case 'edit':

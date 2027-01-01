@@ -4,6 +4,7 @@ import '../core/core_api.dart';
 import '../state/editor_controller.dart';
 import '../state/param_slider.dart' show plainNumber;
 import '../state/section_state.dart';
+import '../widgets/bs_icons.dart';
 import '../widgets/glass.dart';
 import 'value_field.dart';
 
@@ -75,7 +76,7 @@ class _SectionPanelState extends State<SectionPanel> {
               ),
               GlassButton(
                 key: const ValueKey('section-flip'),
-                icon: Icons.flip,
+                icon: BsIcons.flip,
                 tooltip: 'Снять другую сторону',
                 small: true,
                 active: st?.flip ?? false,
@@ -83,7 +84,7 @@ class _SectionPanelState extends State<SectionPanel> {
               ),
               GlassButton(
                 key: const ValueKey('section-close'),
-                icon: Icons.close,
+                icon: BsIcons.close,
                 tooltip: 'Убрать разрез (Shift+X)',
                 small: true,
                 onPressed: c.stopSection,

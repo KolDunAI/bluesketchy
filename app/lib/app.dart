@@ -28,6 +28,7 @@ import 'state/editor_controller.dart';
 import 'theme/app_theme.dart';
 import 'theme/palette.dart';
 import 'widgets/glass.dart';
+import 'widgets/bs_icons.dart';
 
 class BlueSketchApp extends StatelessWidget {
   const BlueSketchApp({
@@ -691,8 +692,8 @@ class _CoreMissingBannerState extends State<_CoreMissingBanner> {
                       ),
                       IconButton(
                         tooltip: 'Свернуть',
-                        icon: const Icon(
-                          Icons.close,
+                        icon: const BsIconView(
+                          BsIcons.close,
                           color: Colors.white,
                           size: 18,
                         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'bs_icons.dart';
 
 /// Число в начале выражения и всё, что после него («12.5 mm», «30 deg»).
 final _lead = RegExp(r'^\s*(-?[0-9]+(?:[.,][0-9]+)?)\s*(.*)$');
@@ -146,7 +147,7 @@ class ScrubHandle extends StatelessWidget {
           child: SizedBox(
             width: 44,
             height: 40,
-            child: Icon(Icons.swap_horiz, size: 20, color: color),
+            child: BsIconView(BsIcons.scrub, size: 20, color: color),
           ),
         ),
       );

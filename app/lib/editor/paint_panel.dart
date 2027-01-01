@@ -7,6 +7,7 @@ import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import '../state/geo_pick.dart';
 import 'value_field.dart';
+import '../widgets/bs_icons.dart';
 
 /// Готовые цвета: обычные пластики для печати.
 const kPaintColors = <(int, String)>[
@@ -202,7 +203,7 @@ class _PaintPanelState extends State<PaintPanel> {
           children: [
             Row(
               children: [
-                Icon(Icons.format_paint_outlined, size: 20, color: p.text),
+                BsIconView(BsIcons.paint, size: 20, color: p.text),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -215,7 +216,7 @@ class _PaintPanelState extends State<PaintPanel> {
                   ),
                 ),
                 GlassButton(
-                  icon: Icons.close,
+                  icon: BsIcons.close,
                   tooltip: 'Закрыть покраску (Esc)',
                   small: true,
                   onPressed: c.stopPainting,
@@ -228,26 +229,26 @@ class _PaintPanelState extends State<PaintPanel> {
               runSpacing: 6,
               children: [
                 for (final (k, icon, label, tip) in const [
-                  (PaintKind.body, Icons.view_in_ar, 'Объект', 'Тело целиком'),
+                  (PaintKind.body, BsIcons.paintBody, 'Объект', 'Тело целиком'),
                   (
                     PaintKind.feature,
-                    Icons.layers_outlined,
+                    BsIcons.paintFeature,
                     'Операция',
                     'Все грани, созданные одной операцией',
                   ),
                   (
                     PaintKind.face,
-                    Icons.crop_square,
+                    BsIcons.paintFace,
                     'Грани',
                     'Отдельные грани и поверхности',
                   ),
                   (
                     PaintKind.height,
-                    Icons.height,
+                    BsIcons.paintHeight,
                     'Высота',
                     'Всё между двумя высотами',
                   ),
-                  (PaintKind.all, Icons.select_all, 'Всё', 'Вся модель'),
+                  (PaintKind.all, BsIcons.paintAll, 'Всё', 'Вся модель'),
                 ])
                   GlassButton(
                     key: ValueKey('paint-${k.name}'),
@@ -300,13 +301,13 @@ class _PaintPanelState extends State<PaintPanel> {
                 items: const [
                   (
                     value: false,
-                    icon: Icons.vertical_align_top,
+                    icon: BsIcons.extTo,
                     label: 'До',
                     showLabel: true,
                   ),
                   (
                     value: true,
-                    icon: Icons.height,
+                    icon: BsIcons.extDistance,
                     label: 'На расстояние',
                     showLabel: true,
                   ),
@@ -357,7 +358,7 @@ class _PaintPanelState extends State<PaintPanel> {
             const SizedBox(height: 8),
             GlassButton(
               key: const ValueKey('paint-apply'),
-              icon: Icons.format_paint,
+              icon: BsIcons.paint,
               label: height && editing != null
                   ? 'Изменить'
                   : _rgb == null
@@ -397,7 +398,7 @@ class _PaintPanelState extends State<PaintPanel> {
               ..._plan(hint),
               const SizedBox(height: 8),
               GlassButton(
-                icon: Icons.palette_outlined,
+                icon: BsIcons.paintPalette,
                 label: 'Экспорт 3MF с цветами',
                 tooltip: 'Для OrcaSlicer, Bambu Studio, PrusaSlicer',
                 expand: true,
@@ -449,7 +450,7 @@ class _PaintPanelState extends State<PaintPanel> {
           ),
           suffix: IconButton(
             key: ValueKey(top ? 'paint-pick-to' : 'paint-pick-from'),
-            icon: const Icon(Icons.ads_click, size: 18),
+            icon: const BsIconView(BsIcons.pick, size: 18),
             tooltip: 'Выбрать на модели: грань, ребро, точку или объект',
             onPressed: () => _pickEnd(top),
           ),
@@ -552,7 +553,7 @@ class _PaintPanelState extends State<PaintPanel> {
           ),
           if (i < rules.length - 1)
             GlassButton(
-              icon: Icons.arrow_upward,
+              icon: BsIcons.paintUp,
               tooltip: 'Поверх следующего',
               small: true,
               onPressed: () => c.setPaint(
@@ -563,7 +564,7 @@ class _PaintPanelState extends State<PaintPanel> {
             ),
           const SizedBox(width: 4),
           GlassButton(
-            icon: Icons.delete_outline,
+            icon: BsIcons.delete,
             tooltip: 'Убрать',
             small: true,
             onPressed: () => c.setPaint([...rules]..removeAt(i)),
@@ -659,8 +660,8 @@ class ColorSwatchButton extends StatelessWidget {
                 border: Border.all(color: p.textMuted.withValues(alpha: .5)),
               ),
               child: rgb == null
-                  ? Icon(
-                      Icons.format_color_reset_outlined,
+                  ? BsIconView(
+                      BsIcons.paintReset,
                       size: 16,
                       color: p.text,
                     )

@@ -18,7 +18,7 @@ language-neutral.
 |---|---|---|
 | Flutter / Dart | Flutter 3.50.2 / Dart 3.14.2 (`sdk: ^3.14.2`) | toolchain, `app/pubspec.yaml:22` |
 | UI kit | `material_ui: ^1.1.0` (resolved 1.13.0) — **every** file imports `package:material_ui/material_ui.dart` instead of `package:flutter/material.dart` (37 files). It re-exports Material widgets (`Scaffold`, `TextField`, …) plus extras used here (`Icons`, …). A new project must either take this dependency or do a find-replace to `material.dart` — verify nothing used is material_ui-only first. | `app/pubspec.yaml:33` |
-| Icons | Material `Icons.*` (dominant) + `flutter_tabler_icons: ^1.43.0` (`TablerIcons.*`, mostly CAD ops: cube, wall, cone_2, spiral, route…) + 4 custom-drawn glyphs (`ShapeIcon`, see §5) | `pubspec.yaml:43` |
+| Icons | Own set `BsIcons` (drawings in `tool/icons/icons.py`, built by `tool/icons/gen_dart.py` into `widgets/bs_icons.g.dart`), shown by `BsIconView`; a few Material icons for chevrons, «more», plus and minus via `StdIcons` | `widgets/bs_icons.dart` |
 | Persistence | `shared_preferences: ^2.5.6` (settings only), `path_provider` (project dir) | `pubspec.yaml:38-39` |
 | Misc deps | `file_selector`, `image`, `share_plus`, `ffi`, `cupertino_icons` | `pubspec.yaml:37-44` |
 | Fonts | **None bundled.** System font; mono stack is a string fallback: `'monospace'` → `JetBrains Mono, Roboto Mono, Consolas, Courier New` (`kMonoFont/kMonoFallback`, `palette.dart:299-300`) | — |
@@ -47,7 +47,7 @@ Portable verbatim (the reusable design system, ~2 100 lines):
 | `lib/theme/app_theme.dart` | 82 | `buildTheme(p)`, tooltip theme, `GrainTexture` (currently unused, §9) |
 | `lib/widgets/glass.dart` | 601 | `GlassScope`, `GlassCard`, `GlassButton`, `GlassBackground`, `GlassSegmented`, `StaggerIn`, `PanelLabel` |
 | `lib/widgets/glass_dialog.dart` | 274 | `GlassDialog`, `GlassMenuItem<T>`, `showGlassMenu<T>()` |
-| `lib/widgets/`.dart` | 597 | `NumericPad` (269), `ScrubArea`/`ScrubHandle` + value-scrub maths (128), `EditableName` (100), `ShapeIconPainter` (66) |
+| `lib/widgets/`.dart` | 597 | `NumericPad` (269), `ScrubArea`/`ScrubHandle` + value-scrub maths (128), `EditableName` (100), `BsIconPainter` (`bs_icons.dart`) |
 | `lib/state/app_settings.dart` | 204 | `AppSettings` (theme/light-mode/toolbar prefs, debounced 700 ms writes), `ToolbarPrefs` |
 | `lib/settings/settings_sheet.dart` | 104 | Settings bottom sheet pattern |
 | `lib/projects/project_route.dart` | 186 | Card→screen morph route (needs a thumbnail + `ThumbMeta`, CAD-flavoured but the mechanism is generic) |
@@ -223,9 +223,8 @@ or return to auto (`app_settings.dart:49-89`).
 - **`EditableName`** (`widgets/editable_name.dart`): tap/right-click a
   label → becomes a text field; Enter/blur commits, Esc cancels;
   `editing` can be forced externally.
-- **`ShapeIconPainter`/`ShapeIcon`** (`widgets/shape_icons.dart`):
-  custom `CustomPainter` glyphs not in Material icons — `arc3pt`,
-  `arcCenter`, `slot`, `arcSlot`. Used via `GlassButton(shape:)`.
+- **`BsIcon`/`BsIconView`** (`widgets/bs_icons.dart`): layered own icons on
+  a 24 grid: bright line = what the tool makes, half-tone = what was there.
 - **`Command` model** (`editor/commands.dart:12-190`): one object
   {id, icon, label, tooltip, shortcut, enabled, active} backs the
   toolbar button, menu entry and hotkey simultaneously;

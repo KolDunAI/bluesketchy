@@ -11,6 +11,7 @@ import '../state/editor_controller.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import 'blueprint_painter.dart';
+import '../widgets/bs_icons.dart';
 
 /// Холст режима Чертёж. Один распределитель указателей: по PointerDeviceKind
 /// решает, рисовать, выбирать или двигать вид; palm rejection; лупа для
@@ -977,7 +978,7 @@ class SketchCanvasState extends State<SketchCanvas> {
             shadows: [BoxShadow(color: Color(0x66000000), blurRadius: 12)],
           ),
           child: const Center(
-            child: Icon(Icons.add, size: 22, color: BlueprintColors.snap),
+            child: BsIconView(StdIcons.add, size: 22, color: BlueprintColors.snap),
           ),
         ),
       ),

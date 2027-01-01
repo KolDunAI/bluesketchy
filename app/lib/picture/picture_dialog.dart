@@ -16,6 +16,7 @@ import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import '../widgets/glass_dialog.dart';
 import 'picture_file.dart';
+import '../widgets/bs_icons.dart';
 
 /// Выбрать файл, настроить и вставить в чертёж; [picture] — id вставленной
 /// картинки, которую настраивают заново. Из модели чертёж создаётся сам: на
@@ -689,7 +690,7 @@ class _PictureDialogState extends State<PictureDialog> {
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             onPressed: () => _change(s.toggles.clear, now: true),
-            icon: const Icon(Icons.undo, size: 16),
+            icon: const BsIconView(BsIcons.undo, size: 16),
             label: const Text('Вернуть выключенные области'),
           ),
         ),
@@ -729,7 +730,7 @@ class _PictureDialogState extends State<PictureDialog> {
         ),
         FilterChip(
           key: const ValueKey('picture.drawBridge'),
-          avatar: const Icon(Icons.edit_outlined, size: 16),
+          avatar: const BsIconView(BsIcons.edit, size: 16),
           showCheckmark: false,
           label: const Text('Провести'),
           selected: _drawBridge,

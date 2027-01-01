@@ -24,6 +24,7 @@ import 'agent_markdown.dart';
 import 'agent_settings.dart';
 import 'api_chat.dart' show toolTitle;
 import 'chat_history_view.dart';
+import '../widgets/bs_icons.dart';
 
 /// Открыть ссылку только после показа полного адреса.
 Future<bool> confirmOpenUrl(BuildContext context, Uri url, {String? message}) async {
@@ -114,8 +115,8 @@ class _AgentPanelState extends State<AgentPanel> {
 
   Future<void> _attach(BuildContext ctx) async {
     final v = await _menu(ctx, [
-      if (a.editor != null) const GlassMenuItem(value: 'view', label: 'Текущий вид', icon: Icons.view_in_ar_outlined),
-      const GlassMenuItem(value: 'file', label: 'Картинка из файла', icon: Icons.image_outlined),
+      if (a.editor != null) const GlassMenuItem(value: 'view', label: 'Текущий вид', icon: BsIcons.chatView),
+      const GlassMenuItem(value: 'file', label: 'Картинка из файла', icon: BsIcons.chatImage),
     ]);
     try {
       final png = switch (v) {
@@ -242,24 +243,24 @@ class _AgentPanelState extends State<AgentPanel> {
         ),
         if (a.chat != null || a.state == AgentState.ready)
           GlassButton(
-            icon: Icons.add_comment_outlined,
+            icon: BsIcons.chatNew,
             tooltip: 'Новый разговор',
             small: true,
             onPressed: a.busy ? null : a.newChat,
           ),
         GlassButton(
-          icon: Icons.history,
+          icon: BsIcons.chatHistory,
           tooltip: 'История разговоров',
           small: true,
           onPressed: () => showAgentHistory(context, a),
         ),
         GlassButton(
-          icon: Icons.tune,
+          icon: BsIcons.settings,
           tooltip: 'Настройки агента',
           small: true,
           onPressed: () => showAgentSettings(context, a),
         ),
-        GlassButton(icon: Icons.close, tooltip: 'Закрыть панель', small: true, onPressed: widget.onClose),
+        GlassButton(icon: BsIcons.close, tooltip: 'Закрыть панель', small: true, onPressed: widget.onClose),
       ],
     );
   }
@@ -295,7 +296,7 @@ class _AgentPanelState extends State<AgentPanel> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: GlassButton(
-                icon: Icons.smart_toy_outlined,
+                icon: BsIcons.agent,
                 label: x.name,
                 tooltip: 'Подключить ${x.name}: ${x.subtitle}',
                 expand: true,
@@ -309,7 +310,7 @@ class _AgentPanelState extends State<AgentPanel> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: GlassButton(
-              icon: Icons.key,
+              icon: BsIcons.chatKey,
               label: 'По ключу API',
               tooltip: 'Подключить модель по ключу и названию',
               expand: true,
@@ -317,7 +318,7 @@ class _AgentPanelState extends State<AgentPanel> {
             ),
           ),
           GlassButton(
-            icon: Icons.add_link,
+            icon: BsIcons.chatConnect,
             label: all.isEmpty ? 'Ввести ссылку с ПК' : 'Другой агент',
             tooltip: all.isEmpty ? 'Ввести ссылку с ПК' : 'Добавить другого агента',
             expand: true,
@@ -339,14 +340,14 @@ class _AgentPanelState extends State<AgentPanel> {
         ]);
       case AgentState.failed:
         return _center([
-          Icon(Icons.link_off, color: p.textMuted, size: 30),
+          BsIconView(BsIcons.chatConnect, color: p.textMuted, size: 30),
           const SizedBox(height: 8),
           Text('Связи с агентом нет', textAlign: TextAlign.center, style: muted.copyWith(color: p.text)),
           const SizedBox(height: 8),
           if ((a.error ?? '').isNotEmpty) AgentCode(a.error!),
           const SizedBox(height: 12),
           GlassButton(
-            icon: Icons.refresh,
+            icon: BsIcons.refresh,
             label: 'Подключиться снова',
             tooltip: 'Подключиться снова',
             primary: true,
@@ -361,7 +362,7 @@ class _AgentPanelState extends State<AgentPanel> {
             if (a.canUse(m)) m,
         ];
         return _center([
-          Icon(Icons.lock_outline, color: p.textMuted, size: 30),
+          BsIconView(BsIcons.conFix, color: p.textMuted, size: 30),
           const SizedBox(height: 8),
           Text(
             can.isEmpty
@@ -375,7 +376,7 @@ class _AgentPanelState extends State<AgentPanel> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: GlassButton(
-                icon: m.terminal ? Icons.terminal : Icons.login,
+                icon: m.terminal ? BsIcons.chatTerminal : BsIcons.chatLogin,
                 label: m.name,
                 tooltip: [m.name, m.description, if (m.terminal) 'откроется окно консоли'].where((s) => s.isNotEmpty).join(' · '),
                 expand: true,
@@ -452,7 +453,7 @@ class _AgentPanelState extends State<AgentPanel> {
     return Row(
       children: [
         Expanded(child: Text(s, style: TextStyle(fontSize: 13, color: p.text))),
-        GlassButton(icon: Icons.close, tooltip: 'Скрыть', small: true, onPressed: onClose),
+        GlassButton(icon: BsIcons.close, tooltip: 'Скрыть', small: true, onPressed: onClose),
       ],
     );
   }
@@ -534,7 +535,7 @@ class _AgentPanelState extends State<AgentPanel> {
               if (a.client?.promptImages ?? false)
                 Builder(
                   builder: (ctx) => GlassButton(
-                    icon: Icons.add_photo_alternate_outlined,
+                    icon: BsIcons.chatImage,
                     tooltip: 'Приложить картинку или вид',
                     onPressed: () => _attach(ctx),
                   ),
@@ -573,14 +574,14 @@ class _AgentPanelState extends State<AgentPanel> {
               ),
               if (a.running)
                 GlassButton(
-                  icon: Icons.stop,
+                  icon: BsIcons.chatStop,
                   tooltip: 'Остановить',
                   primary: true,
                   onPressed: a.stopping ? null : a.stop,
                 )
               else
                 GlassButton(
-                  icon: Icons.arrow_upward,
+                  icon: BsIcons.chatSend,
                   tooltip: 'Отправить (Enter)',
                   primary: true,
                   onPressed: a.busy || (_text.text.trim().isEmpty && _images.isEmpty) ? null : _send,
@@ -620,7 +621,7 @@ class _AgentPanelState extends State<AgentPanel> {
                           style: TextStyle(fontSize: 12, color: p.textMuted),
                         ),
                       ),
-                      Icon(Icons.expand_more, size: 14, color: p.textMuted),
+                      BsIconView(StdIcons.expandMore, size: 14, color: p.textMuted),
                     ],
                   ),
                 ),
@@ -792,7 +793,7 @@ class _ItemViewState extends State<AgentItemView> {
       case MessageItem():
         final open = _open ?? false;
         return _fold(
-          icon: Icons.psychology_outlined,
+          icon: BsIcons.chatThink,
           title: widget.last && widget.a.running ? 'Думает…' : 'Размышления',
           open: open,
           children: [for (final c in it.parts) _content(c, p, muted: true)],
@@ -816,15 +817,15 @@ class _ItemViewState extends State<AgentItemView> {
         final open = _open ?? false;
         return _fold(
           icon: switch (it.kind) {
-            'read' => Icons.description_outlined,
-            'edit' => Icons.edit_outlined,
-            'delete' => Icons.delete_outline,
-            'move' => Icons.drive_file_move_outlined,
-            'search' => Icons.search,
-            'execute' => Icons.terminal,
-            'think' => Icons.psychology_outlined,
-            'fetch' => Icons.public,
-            _ => Icons.handyman_outlined,
+            'read' => BsIcons.drawing,
+            'edit' => BsIcons.edit,
+            'delete' => BsIcons.delete,
+            'move' => BsIcons.openProject,
+            'search' => BsIcons.search,
+            'execute' => BsIcons.chatTerminal,
+            'think' => BsIcons.chatThink,
+            'fetch' => StdIcons.web,
+            _ => BsIcons.tools,
           },
           title: toolTitle(it),
           status: it.running && !widget.a.running ? 'failed' : it.status,
@@ -851,11 +852,11 @@ class _ItemViewState extends State<AgentItemView> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
+                      BsIconView(
                         switch (e.status) {
-                          'completed' => Icons.check_circle_outline,
-                          'in_progress' => Icons.timelapse,
-                          _ => Icons.radio_button_unchecked,
+                          'completed' => StdIcons.done,
+                          'in_progress' => StdIcons.hourglass,
+                          _ => StdIcons.todo,
                         },
                         size: 16,
                         color: e.status == 'completed' ? SemanticColors.ok : p.textMuted,
@@ -895,7 +896,7 @@ class _ItemViewState extends State<AgentItemView> {
   static String _short(String s) => s.length > 6000 ? '${s.substring(0, 6000)}\n…' : s;
 
   Widget _fold({
-    required IconData icon,
+    required BsIcon icon,
     required String title,
     required bool open,
     required List<Widget> children,
@@ -916,7 +917,7 @@ class _ItemViewState extends State<AgentItemView> {
               constraints: const BoxConstraints(minHeight: 32),
               child: Row(
                 children: [
-                  Icon(icon, size: 16, color: p.textMuted),
+                  BsIconView(icon, size: 16, color: p.textMuted),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -926,12 +927,12 @@ class _ItemViewState extends State<AgentItemView> {
                       style: TextStyle(fontSize: 13, color: p.textMuted),
                     ),
                   ),
-                  if (status == 'completed') const Icon(Icons.check, size: 15, color: SemanticColors.ok),
-                  if (status == 'failed') const Icon(Icons.close, size: 15, color: SemanticColors.error),
+                  if (status == 'completed') const BsIconView(BsIcons.apply, size: 15, color: SemanticColors.ok),
+                  if (status == 'failed') const BsIconView(BsIcons.close, size: 15, color: SemanticColors.error),
                   if (status == 'pending' || status == 'in_progress')
                     const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
                   if (children.isNotEmpty)
-                    Icon(open ? Icons.expand_less : Icons.expand_more, size: 16, color: p.textMuted),
+                    BsIconView(open ? StdIcons.expandLess : StdIcons.expandMore, size: 16, color: p.textMuted),
                 ],
               ),
             ),

@@ -13,6 +13,7 @@ import '../state/app_settings.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import 'drawing_sheet.dart';
+import '../widgets/bs_icons.dart';
 
 /// Лист чертежа с видами модели: главный, сверху, слева, изометрия и
 /// разрез А–А. Линии считает ядро (bs_view_project), раскладку, масштаб,
@@ -284,7 +285,7 @@ class DrawingScreenState extends State<DrawingScreen> {
                 right: pad.right + 8,
                 top: pad.top + 8,
                 child: Row(children: [
-                  GlassButton(icon: Icons.arrow_back, tooltip: 'Назад (Esc)', onPressed: () => Navigator.pop(context)),
+                  GlassButton(icon: BsIcons.back, tooltip: 'Назад (Esc)', onPressed: () => Navigator.pop(context)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text('Лист с видами',
@@ -294,7 +295,7 @@ class DrawingScreenState extends State<DrawingScreen> {
                     const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                   const SizedBox(width: 8),
                   GlassButton(
-                    icon: Icons.fit_screen,
+                    icon: BsIcons.fit,
                     tooltip: 'Весь лист',
                     small: true,
                     onPressed: () => _zoom.value = Matrix4.identity(),
@@ -303,7 +304,7 @@ class DrawingScreenState extends State<DrawingScreen> {
                     const SizedBox(width: 4),
                     GlassButton(
                       key: const ValueKey('sheetRealSize'),
-                      icon: Icons.straighten,
+                      icon: BsIcons.realSize,
                       tooltip: 'Натуральная величина (1:1 на экране)',
                       small: true,
                       onPressed: _realSize,
@@ -489,7 +490,7 @@ class DrawingScreenState extends State<DrawingScreen> {
             child: Text(_result!, style: TextStyle(fontSize: 12, color: p.textMuted)),
           ),
         GlassButton(
-          icon: _busy ? Icons.hourglass_top : Icons.save_alt,
+          icon: _busy ? StdIcons.hourglass : BsIcons.export,
           label: _busy ? 'Сохраняется…' : (o.transparent ? 'Сохранить PNG' : 'Сохранить JPEG'),
           tooltip: o.transparent ? 'Сохранить PNG (Ctrl+S)' : 'Сохранить JPEG (Ctrl+S)',
           primary: true,
