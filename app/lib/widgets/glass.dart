@@ -48,6 +48,46 @@ class GlassCard extends StatelessWidget {
   );
 }
 
+/// Маленькая плашка над холстом (подсказка, счётчик): заливка без размытия,
+/// по кромке тот же блик, что у кнопок. Блик движется вслед за указателем,
+/// поэтому плашка на своём слое: холст под ней не перерисовывается.
+class GlassPlate extends StatelessWidget {
+  const GlassPlate({
+    super.key,
+    required this.child,
+    required this.padding,
+    this.minHeight = 0,
+  });
+
+  static const radius = 16.0;
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ui.GlassScope.paletteOf(context);
+    return RepaintBoundary(
+      child: ui.GlassRim(
+        radius: radius,
+        color: p.glassBorder,
+        unlit: p.isDark ? null : p.text.withValues(alpha: 0.16),
+        glint: p.isDark ? 0.75 : 1,
+        shimmer: !ui.GlassScope.lightOf(context),
+        child: Container(
+          constraints: BoxConstraints(minHeight: minHeight),
+          padding: padding,
+          decoration: BoxDecoration(
+            color: p.glassFill,
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 /// Стеклянная кнопка библиотеки со значком [BsIcon]: круглая (только значок)
 /// или капсула (значок и подпись).
 class GlassButton extends StatelessWidget {
