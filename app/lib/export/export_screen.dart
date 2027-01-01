@@ -10,6 +10,7 @@ import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import 'blueprint_export.dart';
 import 'save_file.dart';
+import '../widgets/bs_icons.dart';
 
 /// Экран экспорта: предпросмотр ровно такой картинки, какая попадёт в файл,
 /// и 4–6 настроек рядом (план UI, «Экспорт»). Запускает только пользователь.
@@ -109,7 +110,7 @@ class _ExportScreenState extends State<ExportScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                     child: Row(children: [
-                      GlassButton(icon: Icons.arrow_back, tooltip: 'Назад (Esc)', onPressed: () => Navigator.pop(context)),
+                      GlassButton(icon: BsIcons.back, tooltip: 'Назад (Esc)', onPressed: () => Navigator.pop(context)),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text('Синька в JPEG', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: GlassPalette.of(context).text)),
@@ -212,7 +213,7 @@ class _ExportScreenState extends State<ExportScreen> {
             child: Text(_result!, style: TextStyle(fontSize: 12, color: p.textMuted)),
           ),
         GlassButton(
-          icon: _busy ? Icons.hourglass_top : Icons.save_alt,
+          icon: _busy ? StdIcons.hourglass : BsIcons.export,
           label: _busy ? 'Сохраняется…' : 'Сохранить JPEG',
           tooltip: 'Сохранить JPEG (Ctrl+S)',
           primary: true,

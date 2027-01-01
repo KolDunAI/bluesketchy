@@ -1,4 +1,3 @@
-import 'package:flutter_tabler_icons/flutter_tabler_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/glass_dialog.dart';
@@ -10,6 +9,7 @@ import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import 'param_sliders.dart';
 import 'value_field.dart';
+import '../widgets/bs_icons.dart';
 
 enum BrowserTab { model, params }
 
@@ -62,13 +62,13 @@ class _BrowserPanelState extends State<BrowserPanel> {
                   child: GlassSegmented<BrowserTab>(
                     value: _tab,
                     items: const [
-                      (value: BrowserTab.model, icon: Icons.account_tree_outlined, label: 'Модель', showLabel: true),
-                      (value: BrowserTab.params, icon: Icons.functions, label: 'Параметры', showLabel: true),
+                      (value: BrowserTab.model, icon: BsIcons.browser, label: 'Модель', showLabel: true),
+                      (value: BrowserTab.params, icon: BsIcons.params, label: 'Параметры', showLabel: true),
                     ],
                     onChanged: (t) => setState(() => _tab = t),
                   ),
                 ),
-                GlassButton(icon: Icons.close, tooltip: 'Закрыть панель', small: true, onPressed: widget.onClose),
+                GlassButton(icon: BsIcons.close, tooltip: 'Закрыть панель', small: true, onPressed: widget.onClose),
               ],
             ),
             const SizedBox(height: 8),
@@ -125,10 +125,10 @@ class _BrowserPanelState extends State<BrowserPanel> {
           ('Плоскость XZ', 'origin/xz'),
         ])
           _Row(
-            icon: Icons.layers_outlined,
+            icon: BsIcons.plane,
             title: name,
             trailing: GlassButton(
-              icon: Icons.note_add_outlined,
+              icon: BsIcons.newSketch,
               tooltip: 'Чертёж на плоскости $name',
               small: true,
               onPressed: c.inOperation ? null : () => c.newSketch(plane: ref),
@@ -137,10 +137,10 @@ class _BrowserPanelState extends State<BrowserPanel> {
         const SizedBox(height: 8),
         PanelLabel('Тела · ${bodies.length + hiddenBodies.length}'),
         if (bodies.isEmpty && hiddenBodies.isEmpty) const _Empty('Пока нет тел: выдавите профиль чертежа'),
-        for (final f in hiddenBodies) _hiddenRow(f, Icons.view_in_ar_outlined),
+        for (final f in hiddenBodies) _hiddenRow(f, BsIcons.fltBodies),
         for (final b in bodies)
           _Row(
-            icon: Icons.view_in_ar_outlined,
+            icon: BsIcons.fltBodies,
             title: byId[b.bodyId]?.name ?? 'Тело ${b.bodyId}',
             subtitle: b.flags & BodyFlags.support != 0 ? 'поддержки печати' : '${b.nFaces} граней',
             error: b.flags & BodyFlags.error != 0,
@@ -163,10 +163,10 @@ class _BrowserPanelState extends State<BrowserPanel> {
         if (planes.isNotEmpty || hiddenPlanes.isNotEmpty) ...[
           const SizedBox(height: 8),
           PanelLabel('Плоскости · ${planes.length + hiddenPlanes.length}'),
-          for (final f in hiddenPlanes) _hiddenRow(f, Icons.layers_outlined),
+          for (final f in hiddenPlanes) _hiddenRow(f, BsIcons.plane),
           for (final d in planes)
             _Row(
-              icon: Icons.layers_outlined,
+              icon: BsIcons.plane,
               title: byId[d.featureId]?.name ?? 'Плоскость',
               c: byId[d.featureId] == null ? null : c,
               featureId: d.featureId,
@@ -180,7 +180,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
               trailing: _visButton(
                 d.featureId,
                 extra: GlassButton(
-                  icon: Icons.note_add_outlined,
+                  icon: BsIcons.newSketch,
                   tooltip: 'Чертёж на плоскости',
                   small: true,
                   onPressed: c.inOperation ? null : () => c.newSketch(plane: d.ref),
@@ -193,7 +193,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
           PanelLabel('Оси и точки · ${datums.length}'),
           for (final f in datums)
             _Row(
-              icon: f.type == FeatureType.axis ? Icons.straight : Icons.scatter_plot_outlined,
+              icon: f.type == FeatureType.axis ? BsIcons.axis : BsIcons.dpoint,
               title: f.name,
               dim: f.hidden,
               c: c,
@@ -227,7 +227,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
         PanelLabel('Чертежи · ${sketches.length}'),
         for (final f in sketches)
           _Row(
-            icon: Icons.draw_outlined,
+            icon: BsIcons.fltSketches,
             title: f.name,
             selected: c.selectedFeature == f.id,
             onTap: () => c.selectFeature(f.id),
@@ -249,7 +249,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
   Widget? _visButton(int featureId, {Widget? extra}) {
     final eye = c.canHide
         ? GlassButton(
-            icon: c.isHidden(featureId) ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+            icon: c.isHidden(featureId) ? BsIcons.hide : BsIcons.show,
             tooltip: c.isHidden(featureId) ? 'Показать' : 'Скрыть',
             small: true,
             onPressed: () => c.setHidden(featureId, !c.isHidden(featureId)),
@@ -261,7 +261,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
   }
 
   /// Скрытый объект: тусклый, с «глазом», меню и переименованием.
-  Widget _hiddenRow(FeatureInfo f, IconData icon) => _Row(
+  Widget _hiddenRow(FeatureInfo f, BsIcon icon) => _Row(
         icon: icon,
         title: f.name,
         subtitle: 'скрыто',
@@ -294,7 +294,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
         f.id,
         extra: Builder(
           builder: (bc) => GlassButton(
-            icon: Icons.more_vert,
+            icon: StdIcons.moreVert,
             tooltip: 'Действия (ПКМ по строке)',
             small: true,
             onPressed: () {
@@ -340,14 +340,14 @@ class _BrowserPanelState extends State<BrowserPanel> {
               child: TextField(
                 decoration: const InputDecoration(
                   isDense: true,
-                  prefixIcon: Icon(Icons.search, size: 20),
+                  prefixIcon: BsIconView(BsIcons.search, size: 20),
                   hintText: 'Поиск по имени или формуле',
                 ),
                 onChanged: (v) => setState(() => _query = v),
               ),
             ),
             const SizedBox(width: 8),
-            GlassButton(icon: Icons.add, tooltip: 'Новый параметр', small: true, onPressed: () => _add(context)),
+            GlassButton(icon: StdIcons.add, tooltip: 'Новый параметр', small: true, onPressed: () => _add(context)),
           ],
         ),
         const SizedBox(height: 8),
@@ -419,7 +419,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
               if (!p.formula || slider != null)
                 GlassButton(
                   key: ValueKey('slider-toggle-${p.id}'),
-                  icon: TablerIcons.adjustments,
+                  icon: BsIcons.sliders,
                   tooltip: slider == null ? 'Добавить слайдер' : 'Убрать слайдер',
                   small: true,
                   active: slider != null,
@@ -427,7 +427,7 @@ class _BrowserPanelState extends State<BrowserPanel> {
                 ),
               PopupMenuButton<String>(
                 tooltip: 'Действия',
-                icon: const Icon(Icons.more_vert, size: 20),
+                icon: const BsIconView(StdIcons.moreVert, size: 20),
                 onSelected: (v) => _paramAction(context, p, v),
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'expr', child: Text('Изменить значение')),
@@ -508,38 +508,38 @@ class _BrowserPanelState extends State<BrowserPanel> {
 }
 
 /// Иконка операции таймлайна (общая для браузера).
-(IconData, String) featureIcon(FeatureType t) => switch (t) {
-  FeatureType.sketch => (Icons.draw_outlined, 'Чертёж'),
-  FeatureType.extrude => (Icons.unfold_more_double, 'Выдавливание'),
-  FeatureType.revolve => (Icons.threesixty, 'Вращение'),
-  FeatureType.fillet => (Icons.rounded_corner, 'Скругление'),
-  FeatureType.chamfer => (Icons.signal_cellular_null, 'Фаска'),
-  FeatureType.boolean => (Icons.join_full, 'Булева'),
-  FeatureType.plane => (Icons.layers_outlined, 'Плоскость'),
-  FeatureType.axis => (Icons.straight, 'Ось'),
-  FeatureType.point => (Icons.scatter_plot_outlined, 'Точка'),
-  FeatureType.moveBody => (Icons.open_with, 'Перемещение'),
-  FeatureType.splitBody => (Icons.vertical_split_outlined, 'Разделение'),
-  FeatureType.patternLinear => (Icons.view_week_outlined, 'Линейный массив'),
-  FeatureType.patternCircular => (Icons.radar, 'Круговой массив'),
-  FeatureType.patternPath => (Icons.timeline, 'Массив по пути'),
-  FeatureType.mirrorBody => (Icons.flip, 'Зеркало тела'),
-  FeatureType.sweep => (Icons.gesture, 'Протягивание'),
-  FeatureType.deleteBody => (Icons.delete_outline, 'Удаление тела'),
-  FeatureType.ucs => (Icons.control_camera, 'Система координат'),
-  FeatureType.primitive => (TablerIcons.cube, 'Примитив'),
-  FeatureType.shell => (TablerIcons.box_model, 'Оболочка'),
-  FeatureType.draft => (TablerIcons.triangle_inverted, 'Уклон'),
-  FeatureType.offsetFace => (TablerIcons.arrow_bar_up, 'Смещение грани'),
-  FeatureType.thicken => (TablerIcons.wall, 'Толщина'),
-  FeatureType.scaleBody => (TablerIcons.resize, 'Масштаб'),
-  FeatureType.loft => (TablerIcons.cone_2, 'Лофт'),
-  FeatureType.hole => (TablerIcons.circle_dot, 'Отверстие'),
-  FeatureType.coil => (TablerIcons.spiral, 'Пружина'),
-  FeatureType.pipe => (TablerIcons.route, 'Труба'),
-  FeatureType.image => (Icons.image_outlined, 'Фото на плоскости'),
-  FeatureType.light => (Icons.light_mode_outlined, 'Источник света'),
-  FeatureType.shadowCut => (TablerIcons.shadow, 'Вырез тенью'),
+(BsIcon, String) featureIcon(FeatureType t) => switch (t) {
+  FeatureType.sketch => (BsIcons.fltSketches, 'Чертёж'),
+  FeatureType.extrude => (BsIcons.extrude, 'Выдавливание'),
+  FeatureType.revolve => (BsIcons.revolve, 'Вращение'),
+  FeatureType.fillet => (BsIcons.fillet, 'Скругление'),
+  FeatureType.chamfer => (BsIcons.chamfer, 'Фаска'),
+  FeatureType.boolean => (BsIcons.boolean, 'Булева'),
+  FeatureType.plane => (BsIcons.plane, 'Плоскость'),
+  FeatureType.axis => (BsIcons.axis, 'Ось'),
+  FeatureType.point => (BsIcons.dpoint, 'Точка'),
+  FeatureType.moveBody => (BsIcons.move, 'Перемещение'),
+  FeatureType.splitBody => (BsIcons.split, 'Разделение'),
+  FeatureType.patternLinear => (BsIcons.patternLinear, 'Линейный массив'),
+  FeatureType.patternCircular => (BsIcons.patternCircularBody, 'Круговой массив'),
+  FeatureType.patternPath => (BsIcons.patternPathBody, 'Массив по пути'),
+  FeatureType.mirrorBody => (BsIcons.mirrorBody, 'Зеркало тела'),
+  FeatureType.sweep => (BsIcons.sweep, 'Протягивание'),
+  FeatureType.deleteBody => (BsIcons.delete, 'Удаление тела'),
+  FeatureType.ucs => (BsIcons.ucs, 'Система координат'),
+  FeatureType.primitive => (BsIcons.primitives, 'Примитив'),
+  FeatureType.shell => (BsIcons.shell, 'Оболочка'),
+  FeatureType.draft => (BsIcons.draft, 'Уклон'),
+  FeatureType.offsetFace => (BsIcons.offsetFace, 'Смещение грани'),
+  FeatureType.thicken => (BsIcons.thicken, 'Толщина'),
+  FeatureType.scaleBody => (BsIcons.scaleBody, 'Масштаб'),
+  FeatureType.loft => (BsIcons.loft, 'Лофт'),
+  FeatureType.hole => (BsIcons.hole, 'Отверстие'),
+  FeatureType.coil => (BsIcons.coil, 'Пружина'),
+  FeatureType.pipe => (BsIcons.pipe, 'Труба'),
+  FeatureType.image => (BsIcons.image, 'Фото на плоскости'),
+  FeatureType.light => (BsIcons.grpLight, 'Источник света'),
+  FeatureType.shadowCut => (BsIcons.shadowCut, 'Вырез тенью'),
 };
 
 class _Row extends StatelessWidget {
@@ -565,7 +565,7 @@ class _Row extends StatelessWidget {
   final EditorController? c;
   final int? featureId;
   final ValueChanged<Offset>? onMenu;
-  final IconData icon;
+  final BsIcon icon;
   final String title;
   final String? subtitle;
   final Widget? trailing;
@@ -600,7 +600,7 @@ class _Row extends StatelessWidget {
                   : null,
               child: Row(
                 children: [
-                  Icon(icon, size: 20, color: color),
+                  BsIconView(icon, size: 20, color: color),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

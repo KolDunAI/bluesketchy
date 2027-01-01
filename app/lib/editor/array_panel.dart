@@ -6,12 +6,13 @@ import '../state/editor_controller.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import 'value_field.dart';
+import '../widgets/bs_icons.dart';
 
 /// Пресет функции на копию: значок, подпись и формула (её можно править
 /// в поле как текст). `_%` — доля от первого экземпляра к последнему (0…1).
 class ArrayPreset {
   const ArrayPreset(this.icon, this.label, this.formula);
-  final IconData icon;
+  final BsIcon icon;
   final String label;
   final String Function(String key) formula;
 
@@ -23,29 +24,29 @@ class ArrayPreset {
   };
 
   static final all = <ArrayPreset>[
-    ArrayPreset(Icons.block, 'Нет', (_) => ''),
+    ArrayPreset(BsIcons.fnNone, 'Нет', (_) => ''),
     // плавно от исходного значения к целевому
     ArrayPreset(
-      Icons.trending_up,
+      BsIcons.fnRamp,
       'Плавно к значению',
       (k) => '${_base(k)} + (${_target(k)} - ${_base(k)}) * _%',
     ),
     // подъём к значению посередине и возврат к исходному
     ArrayPreset(
-      Icons.show_chart,
+      BsIcons.fnBump,
       'Туда и обратно',
       (k) => '${_base(k)} + (${_target(k)} - ${_base(k)}) * sin(_% * 180 deg)',
     ),
     // ступеньки: чётные экземпляры — исходные, нечётные — целевые
     ArrayPreset(
-      Icons.stacked_line_chart,
+      BsIcons.fnAlternate,
       'Через один',
       (k) =>
           '${_base(k)} + (${_target(k)} - ${_base(k)}) * (i - 2 * floor(i / 2))',
     ),
     // волна: два периода по длине массива
     ArrayPreset(
-      Icons.waves,
+      BsIcons.fnWave,
       'Волна',
       (k) => '${_base(k)} + (${_target(k)} - ${_base(k)}) * sin(_% * 720 deg)',
     ),
@@ -80,11 +81,11 @@ class _ArrayPanelState extends State<ArrayPanel> {
     final kids = <Widget>[
       Row(
         children: [
-          Icon(
+          BsIconView(
             switch (a.kind) {
-              'grid' => Icons.grid_on,
-              'circular' => Icons.radar,
-              _ => Icons.timeline,
+              'grid' => BsIcons.patternGrid,
+              'circular' => BsIcons.patternCircular,
+              _ => BsIcons.patternPath,
             },
             size: 20,
             color: p.text,
@@ -139,7 +140,7 @@ class _ArrayPanelState extends State<ArrayPanel> {
         children: [
           Expanded(
             child: GlassButton(
-              icon: Icons.close,
+              icon: BsIcons.close,
               label: 'Отмена',
               tooltip: 'Отменить массив (Esc)',
               danger: true,
@@ -150,7 +151,7 @@ class _ArrayPanelState extends State<ArrayPanel> {
           const SizedBox(width: 8),
           Expanded(
             child: GlassButton(
-              icon: Icons.check,
+              icon: BsIcons.apply,
               label: 'Готово',
               tooltip: 'Оставить массив',
               glow: true,
@@ -216,13 +217,13 @@ class _ArrayPanelState extends State<ArrayPanel> {
       items: const [
         (
           value: false,
-          icon: Icons.more_horiz,
+          icon: BsIcons.arrayStep,
           label: 'Шаг между центрами',
           showLabel: true,
         ),
         (
           value: true,
-          icon: Icons.straighten,
+          icon: BsIcons.arrayTotal,
           label: 'Общая длина',
           showLabel: true,
         ),
@@ -289,7 +290,7 @@ class _ArrayPanelState extends State<ArrayPanel> {
     ),
     const SizedBox(height: 6),
     GlassButton(
-      icon: Icons.ads_click,
+      icon: BsIcons.pick,
       label: a.pickingCenter
           ? 'Коснитесь точки на чертеже…'
           : a.centerPoint != null
@@ -317,13 +318,13 @@ class _ArrayPanelState extends State<ArrayPanel> {
         items: const [
           (
             value: false,
-            icon: Icons.rotate_left,
+            icon: BsIcons.ccw,
             label: 'Против часовой',
             showLabel: true,
           ),
           (
             value: true,
-            icon: Icons.rotate_right,
+            icon: BsIcons.cw,
             label: 'По часовой',
             showLabel: true,
           ),
@@ -544,7 +545,7 @@ class _FunctionFieldState extends State<_FunctionField> {
                         border: Border.all(color: p.glassBorder),
                         color: p.glassFill,
                       ),
-                      child: Icon(pr.icon, size: 18, color: p.text),
+                      child: BsIconView(pr.icon, size: 18, color: p.text),
                     ),
                   ),
                 ),

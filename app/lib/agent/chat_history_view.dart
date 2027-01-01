@@ -8,6 +8,7 @@ import '../widgets/glass_dialog.dart';
 import 'agent_panel.dart' show AgentItemView;
 import 'agent_controller.dart';
 import 'chat_history.dart';
+import '../widgets/bs_icons.dart';
 
 /// Показать историю; выбранный разговор открывается в панели.
 Future<void> showAgentHistory(BuildContext context, AgentController a) =>
@@ -147,7 +148,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
     onTap: _busy ? null : () => _go(c),
     trailing: Builder(
       builder: (ctx) => GlassButton(
-        icon: Icons.more_vert,
+        icon: StdIcons.moreVert,
         tooltip: 'Действия с разговором',
         small: true,
         onPressed: () async {
@@ -198,7 +199,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
             onChanged: (s) => setState(() => _query = s),
             decoration: const InputDecoration(
               isDense: true,
-              prefixIcon: Icon(Icons.search, size: 20),
+              prefixIcon: BsIconView(BsIcons.search, size: 20),
               hintText: 'Название разговора или проекта',
             ),
           ),
@@ -210,7 +211,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
               padding: const EdgeInsets.only(top: 12, bottom: 6),
               child: Row(
                 children: [
-                  Icon(_isOpen(g, q) ? Icons.expand_less : Icons.expand_more, size: 18),
+                  BsIconView(_isOpen(g, q) ? StdIcons.expandLess : StdIcons.expandMore, size: 18),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(

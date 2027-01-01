@@ -5,6 +5,7 @@ import '../state/geo_pick.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import '../widgets/scrub.dart';
+import '../widgets/bs_icons.dart';
 
 /// Числовое поле приложения: число или формула с клавиатуры, протяжка
 /// влево и вправо в любом месте поля (Shift — мельче) и, если задан
@@ -101,8 +102,8 @@ class ValueField extends StatelessWidget {
         decoration: decoration.copyWith(
           labelText: label,
           suffixIcon: buttons.isEmpty
-              ? Icon(
-                  Icons.swap_horiz,
+              ? BsIconView(
+                  BsIcons.scrub,
                   size: 18,
                   color: GlassScope.paletteOf(context).textMuted,
                 )
@@ -151,10 +152,10 @@ class GeoPickBar extends StatelessWidget {
             alignment: WrapAlignment.center,
             children: [
               for (final (k, icon, label) in const [
-                (GeoKind.face, Icons.crop_square, 'Грань'),
-                (GeoKind.edge, Icons.timeline, 'Ребро'),
-                (GeoKind.point, Icons.adjust, 'Точка'),
-                (GeoKind.object, Icons.view_in_ar, 'Объект'),
+                (GeoKind.face, BsIcons.fltFaces, 'Грань'),
+                (GeoKind.edge, BsIcons.fltEdges, 'Ребро'),
+                (GeoKind.point, BsIcons.fltPoints, 'Точка'),
+                (GeoKind.object, BsIcons.fltBodies, 'Объект'),
               ])
                 GlassButton(
                   key: ValueKey('geo-${k.name}'),
@@ -166,7 +167,7 @@ class GeoPickBar extends StatelessWidget {
                   onPressed: () => c.setGeoKind(k),
                 ),
               GlassButton(
-                icon: Icons.close,
+                icon: BsIcons.close,
                 tooltip: 'Не выбирать (Esc)',
                 small: true,
                 onPressed: c.cancelGeoPick,
@@ -193,7 +194,7 @@ class MeasureButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton(
-    icon: const Icon(Icons.straighten, size: 18),
+    icon: const BsIconView(BsIcons.toolDimension, size: 18),
     tooltip: 'Взять расстояние с модели: от объекта, грани, ребра или точки до другого',
     onPressed: () => c.measureFor(title, onValue),
   );

@@ -5,6 +5,7 @@ import '../core/core_api.dart';
 import '../theme/palette.dart';
 import 'glass.dart';
 import 'scrub.dart';
+import 'bs_icons.dart';
 
 /// Ввод размера, расстояния или параметра: поле с системной клавиатурой
 /// (Android, Windows) — доступны любые выражения, имена параметров и
@@ -97,7 +98,7 @@ class _NumericPadState extends State<NumericPad> {
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: p.text)),
                 ),
                 GlassButton(
-                  icon: Icons.close,
+                  icon: BsIcons.close,
                   tooltip: 'Отмена (Esc)',
                   small: true,
                   onPressed: widget.onCancel,
@@ -141,7 +142,7 @@ class _NumericPadState extends State<NumericPad> {
                   decoration: InputDecoration(
                     border: InputBorder.none,
                     isDense: true,
-                    suffixIcon: Icon(Icons.swap_horiz, size: 20, color: p.textMuted),
+                    suffixIcon: BsIconView(BsIcons.scrub, size: 20, color: p.textMuted),
                   ),
                   onSubmitted: (_) => _submit(),
                 ),
@@ -165,7 +166,7 @@ class _NumericPadState extends State<NumericPad> {
               Row(children: [
                 Expanded(
                   child: GlassButton(
-                    icon: Icons.close,
+                    icon: BsIcons.close,
                     label: 'Отмена',
                     tooltip: 'Отмена (Esc)',
                     expand: true,
@@ -175,7 +176,7 @@ class _NumericPadState extends State<NumericPad> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: GlassButton(
-                    icon: Icons.check,
+                    icon: BsIcons.apply,
                     label: 'Готово',
                     tooltip: 'Готово (Enter)',
                     primary: true,

@@ -1,5 +1,6 @@
 // Источники света и тени (0.32): окно источника, освещённый вид, расчёт тени.
 // Части с настоящим ядром: BLUESKETCH_LIB=<build>/libbluesketch.so.
+import 'package:bluesketch/widgets/bs_icons.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -19,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'widget_test.dart' show host;
+import 'icon_finder.dart';
 
 class _Host implements ModelToolHost {
   _Host(this.core, this.doc);
@@ -287,7 +289,7 @@ void main() {
     await t.ensureVisible(height);
     await t.pump();
     await t.tap(
-      find.descendant(of: height, matching: find.byIcon(Icons.straighten)),
+      find.descendant(of: height, matching: findBsIcon(BsIcons.toolDimension)),
     );
     await t.pump();
     expect(find.byType(GeoPickBar), findsOneWidget);

@@ -19,6 +19,7 @@ import 'agent_mistakes.dart';
 import 'app_control.dart';
 import 'terminals.dart' show stripAnsi;
 import 'window_shot.dart';
+import '../widgets/bs_icons.dart';
 
 String stripForView(String s) => stripAnsi(s).trimRight();
 
@@ -101,7 +102,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         GlassButton(
-                          icon: Icons.edit_outlined,
+                          icon: BsIcons.edit,
                           tooltip: 'Изменить ${x.name}',
                           small: true,
                           onPressed: () => switch (x.kind) {
@@ -111,7 +112,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           },
                         ),
                         GlassButton(
-                          icon: Icons.delete_outline,
+                          icon: BsIcons.delete,
                           tooltip: 'Убрать ${x.name}',
                           small: true,
                           onPressed: () => a.removeAgent(x.id),
@@ -124,24 +125,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             children: [
               TextButton.icon(
                 onPressed: () => editApiAgent(context, a),
-                icon: const Icon(Icons.key, size: 18),
+                icon: const BsIconView(BsIcons.chatKey, size: 18),
                 label: const Text('По ключу API'),
               ),
               if (canRunLocalAgents) ...[
                 TextButton.icon(
                   onPressed: _loading ? null : _registry,
-                  icon: const Icon(Icons.travel_explore, size: 18),
+                  icon: const BsIconView(BsIcons.chatDiscover, size: 18),
                   label: Text(_loading ? 'Загружаю…' : 'Из реестра'),
                 ),
                 TextButton.icon(
                   onPressed: () => _editLocal(context, a),
-                  icon: const Icon(Icons.terminal, size: 18),
+                  icon: const BsIconView(BsIcons.chatTerminal, size: 18),
                   label: const Text('Своя команда'),
                 ),
               ],
               TextButton.icon(
                 onPressed: () => editRemoteAgent(context, a),
-                icon: const Icon(Icons.add_link, size: 18),
+                icon: const BsIconView(BsIcons.chatConnect, size: 18),
                 label: const Text('По ссылке'),
               ),
             ],
@@ -169,7 +170,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   final e = await a.signOut();
                   if (mounted) setState(() => _msg = e);
                 },
-                icon: const Icon(Icons.logout, size: 18),
+                icon: const BsIconView(BsIcons.chatLogout, size: 18),
                 label: const Text('Выйти из аккаунта агента'),
               ),
             ),
@@ -201,7 +202,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   children: [
                     Expanded(child: HiddenOnShot(child: AgentCode(l, maxHeight: 60))),
                     GlassButton(
-                      icon: Icons.copy,
+                      icon: BsIcons.copy,
                       tooltip: 'Скопировать ссылку',
                       small: true,
                       onPressed: () => Clipboard.setData(ClipboardData(text: l)),
@@ -264,7 +265,7 @@ class _MistakesDialogState extends State<_MistakesDialog> {
     trailing: m.builtin
         ? null
         : GlassButton(
-            icon: Icons.delete_outline,
+            icon: BsIcons.delete,
             tooltip: 'Убрать запись',
             small: true,
             onPressed: () => _run(() => widget.list.remove(m.id)),

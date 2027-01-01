@@ -10,6 +10,7 @@ import '../theme/palette.dart';
 import '../widgets/glass.dart';
 import '../widgets/glass_dialog.dart';
 import 'value_field.dart';
+import '../widgets/bs_icons.dart';
 
 /// Слайдер параметра без подложки: дорожка и ручка.
 class ParamSliderBar extends StatefulWidget {
@@ -155,7 +156,7 @@ class ParamSliderRow extends StatelessWidget {
         Text(plainNumber(s.max), style: st),
         GlassButton(
           key: ValueKey('slider-range-${p.id}'),
-          icon: Icons.settings_ethernet,
+          icon: BsIcons.sliderRange,
           tooltip: 'Границы и шаг слайдера',
           small: true,
           onPressed: () => editSliderRange(context, c, p, s),
@@ -362,7 +363,7 @@ Widget _menu(BuildContext context, EditorController c, VoidCallback onParams) {
                       const SizedBox(width: 8),
                       Text(p.display, style: TextStyle(fontFamily: kMonoFont, color: pal.textMuted)),
                       GlassButton(
-                        icon: Icons.settings_ethernet,
+                        icon: BsIcons.sliderRange,
                         tooltip: 'Границы и шаг слайдера',
                         small: true,
                         onPressed: () => editSliderRange(context, c, p, s),
@@ -379,7 +380,7 @@ Widget _menu(BuildContext context, EditorController c, VoidCallback onParams) {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: TextButton.icon(
-            icon: const Icon(Icons.functions, size: 18),
+            icon: const BsIconView(BsIcons.params, size: 18),
             label: const Text('Открыть параметры'),
             onPressed: () {
               Navigator.pop(context);

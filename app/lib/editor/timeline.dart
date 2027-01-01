@@ -11,6 +11,7 @@ import 'browser.dart' show featureIcon;
 import 'object_menu.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
+import '../widgets/bs_icons.dart';
 
 /// Таймлайн внизу: плашки операций, маркер отката, состояния
 /// (план UI, «Таймлайн»).
@@ -247,7 +248,7 @@ class _TimelineBarState extends State<TimelineBar> {
             ),
           if (narrow)
             GlassButton(
-              icon: Icons.expand_more,
+              icon: StdIcons.expandMore,
               tooltip: 'Свернуть таймлайн',
               small: true,
               onPressed: () => setState(() => _expanded = false),
@@ -512,7 +513,7 @@ class _FeatureChip extends StatelessWidget {
                         children: [
                           // жёлтый значок (0.29): в скетче есть проекции,
                           // чьё ребро пропало, а от них что-то зависит
-                          Icon(
+                          BsIconView(
                             featureIcon(f.type).$1,
                             size: 20,
                             color: f.projectionsBroken > 0
@@ -529,8 +530,8 @@ class _FeatureChip extends StatelessWidget {
                       ),
                       if (f.hidden) ...[
                         const SizedBox(width: 2),
-                        Icon(
-                          Icons.visibility_off_outlined,
+                        BsIconView(
+                          BsIcons.hide,
                           size: 14,
                           color: p.textMuted,
                         ),
@@ -548,8 +549,8 @@ class _FeatureChip extends StatelessWidget {
                       // потерянные ссылки (0.22): «выберите заново»
                       if (f.refsBroken > 0) ...[
                         const SizedBox(width: 2),
-                        Icon(
-                          Icons.link_off,
+                        BsIconView(
+                          BsIcons.unlinkPattern,
                           size: 14,
                           color: SemanticColors.error,
                         ),

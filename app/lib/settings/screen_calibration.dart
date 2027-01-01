@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_settings.dart';
 import '../widgets/glass.dart';
 import '../widgets/glass_dialog.dart';
+import '../widgets/bs_icons.dart';
 
 /// Физический размер экрана: сколько логических пикселей в миллиметре.
 ///
@@ -208,8 +209,8 @@ class _CalibrationDialogState extends State<_CalibrationDialog> {
           GlassSegmented<bool>(
             value: _vertical,
             items: const [
-              (value: false, icon: Icons.straighten, label: 'По горизонтали', showLabel: true),
-              (value: true, icon: Icons.height, label: 'По вертикали', showLabel: true),
+              (value: false, icon: BsIcons.toolDimension, label: 'По горизонтали', showLabel: true),
+              (value: true, icon: BsIcons.extDistance, label: 'По вертикали', showLabel: true),
             ],
             onChanged: (v) => setState(() => _vertical = v),
           ),
@@ -220,7 +221,7 @@ class _CalibrationDialogState extends State<_CalibrationDialog> {
           ),
           const SizedBox(height: 8),
           Row(children: [
-            IconButton(tooltip: 'Чуть меньше', onPressed: () => _nudge(1 / 1.002), icon: const Icon(Icons.remove)),
+            IconButton(tooltip: 'Чуть меньше', onPressed: () => _nudge(1 / 1.002), icon: const BsIconView(StdIcons.remove)),
             Expanded(
               child: Slider(
                 value: _k.clamp(widget.estimate.$1 * 0.6, widget.estimate.$1 * 1.6).toDouble(),
@@ -229,7 +230,7 @@ class _CalibrationDialogState extends State<_CalibrationDialog> {
                 onChanged: (v) => setState(() => _k = v),
               ),
             ),
-            IconButton(tooltip: 'Чуть больше', onPressed: () => _nudge(1.002), icon: const Icon(Icons.add)),
+            IconButton(tooltip: 'Чуть больше', onPressed: () => _nudge(1.002), icon: const BsIconView(StdIcons.add)),
           ]),
           TextField(
             controller: _measured,
@@ -324,7 +325,7 @@ Future<void> withRealScale(BuildContext context, AppSettings s, void Function(do
 const kRealSizeLabel = 'Натуральная величина';
 
 /// Иконка для кнопки.
-const kRealSizeIcon = Icons.straighten;
+const kRealSizeIcon = BsIcons.realSize;
 
 /// Для отладки на устройстве.
 String describeScale(BuildContext context, AppSettings s) {

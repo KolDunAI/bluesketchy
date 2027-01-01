@@ -40,6 +40,7 @@ import 'object_menu.dart';
 import 'panels.dart';
 import 'param_sliders.dart';
 import 'timeline.dart';
+import '../widgets/bs_icons.dart';
 
 /// Редактор: холст на всё окно, панели поверх него (план UI, «Адаптивная
 /// раскладка»). Решения — по реальному месту (LayoutBuilder), не по устройству.
@@ -1335,8 +1336,8 @@ class _EditorScreenState extends State<EditorScreen>
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(
-                                  Icons.file_download_outlined,
+                                const BsIconView(
+                                  BsIcons.exportStl,
                                   size: 18,
                                 ),
                                 const SizedBox(width: 8),
@@ -1349,7 +1350,7 @@ class _EditorScreenState extends State<EditorScreen>
                                 ),
                                 const SizedBox(width: 8),
                                 GlassButton(
-                                  icon: Icons.close,
+                                  icon: BsIcons.close,
                                   tooltip: c.exportJob != null
                                       ? 'Отменить экспорт'
                                       : 'Закрыть',
@@ -1403,7 +1404,7 @@ class _EditorScreenState extends State<EditorScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.square_foot, size: 18),
+                          const BsIconView(BsIcons.measure, size: 18),
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
@@ -1416,7 +1417,7 @@ class _EditorScreenState extends State<EditorScreen>
                           ),
                           const SizedBox(width: 8),
                           GlassButton(
-                            icon: Icons.close,
+                            icon: BsIcons.close,
                             tooltip: 'Закончить измерение',
                             small: true,
                             danger: true,
@@ -1627,7 +1628,7 @@ class _EditorScreenState extends State<EditorScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.check_circle_outline, size: 18),
+                          const BsIconView(BsIcons.apply, size: 18),
                           const SizedBox(width: 8),
                           Text(c.notice!),
                         ],
@@ -1818,18 +1819,18 @@ class _EditorScreenState extends State<EditorScreen>
       k.measure,
     ].where((x) => x.run != null);
     final f = await showGlassMenu<VoidCallback>(context, global, [
-      GlassMenuItem.header('Выделено: ${picks.length}', icon: Icons.select_all),
+      GlassMenuItem.header('Выделено: ${picks.length}', icon: BsIcons.selectAll),
       for (final o in ops)
         GlassMenuItem(value: o.run, icon: o.icon, label: o.label),
       if (objectMenu != null)
         GlassMenuItem(
           value: objectMenu,
-          icon: Icons.more_horiz,
+          icon: BsIcons.fltBodies,
           label: 'Тело: скрыть, удалить…',
         ),
       GlassMenuItem(
         value: c.clearSelection,
-        icon: Icons.deselect,
+        icon: BsIcons.clearSelection,
         label: 'Снять выделение',
         danger: true,
       ),
@@ -1882,7 +1883,7 @@ class _EditorScreenState extends State<EditorScreen>
         items.add(
           GlassMenuItem(
             value: () => c.solidifyProjections(dashedProj),
-            icon: Icons.timeline,
+            icon: BsIcons.projSolid,
             label: 'Сделать сплошной проекцией',
           ),
         );
@@ -1891,7 +1892,7 @@ class _EditorScreenState extends State<EditorScreen>
         items.add(
           GlassMenuItem(
             value: c.unexternalSelection,
-            icon: Icons.link_off,
+            icon: BsIcons.projFree,
             label: 'Сделать обычной',
           ),
         );
@@ -1899,7 +1900,7 @@ class _EditorScreenState extends State<EditorScreen>
           items.add(
             GlassMenuItem(
               value: c.startReplaceRefs,
-              icon: Icons.swap_horiz,
+              icon: BsIcons.projReplace,
               label: 'Перенести зависимое…',
             ),
           );
@@ -1908,21 +1909,21 @@ class _EditorScreenState extends State<EditorScreen>
       items.add(
         GlassMenuItem(
           value: _cmds.construction.run,
-          icon: Icons.more_horiz,
+          icon: BsIcons.construction,
           label: 'Сплошная / пунктир',
         ),
       );
       items.add(
         GlassMenuItem(
           value: c.deleteSelection,
-          icon: Icons.delete_outline,
+          icon: BsIcons.delete,
           label: 'Удалить',
         ),
       );
       items.add(
         GlassMenuItem(
           value: c.clearSelection,
-          icon: Icons.deselect,
+          icon: BsIcons.clearSelection,
           label: 'Снять выделение',
           danger: true,
         ),
@@ -1931,14 +1932,14 @@ class _EditorScreenState extends State<EditorScreen>
       items.add(
         GlassMenuItem(
           value: _fit,
-          icon: Icons.fit_screen_outlined,
+          icon: BsIcons.fit,
           label: 'Показать всё',
         ),
       );
       items.add(
         GlassMenuItem(
           value: c.selectAll,
-          icon: Icons.select_all,
+          icon: BsIcons.selectAll,
           label: 'Выбрать всё',
         ),
       );
@@ -2034,8 +2035,8 @@ class _DofCounter extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  full ? Icons.check_circle_outline : Icons.open_with,
+                BsIconView(
+                  full ? BsIcons.apply : BsIcons.skMove,
                   size: 16,
                   color: color,
                 ),
@@ -2094,7 +2095,7 @@ class _MessagePlate extends StatelessWidget {
             ),
           ],
           GlassButton(
-            icon: Icons.close,
+            icon: BsIcons.close,
             tooltip: 'Закрыть',
             small: true,
             onPressed: c.dismissMessage,
@@ -2149,7 +2150,7 @@ class _ShortcutsDialogState extends State<_ShortcutsDialog> {
               TextField(
                 autofocus: true,
                 decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
+                  prefixIcon: BsIconView(BsIcons.search),
                   hintText: 'Поиск',
                 ),
                 onChanged: (v) => setState(() => _q = v),

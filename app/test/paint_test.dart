@@ -1,6 +1,7 @@
 // Покраска (0.30): правила, план печати, окно, инструменты агента, видеокарта.
 //   BLUESKETCH_LIB=<bluesketch.dll> flutter test test/paint_test.dart
 // PAINT_MODEL=<file.bsk> и PAINT_OUT=<папка> — снимки на настоящей модели.
+import 'package:bluesketch/widgets/bs_icons.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -31,6 +32,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ffi_ui_test.dart' show settle;
 import 'widget_test.dart' show host;
+import 'icon_finder.dart';
 
 /// Как [host], но с настоящим шрифтом — для снимков.
 Widget shot(EditorController c, Brightness b) {
@@ -366,7 +368,7 @@ void main() {
     c.undo();
     await settle(t, c);
     expect(c.paintRules, hasLength(3));
-    await tap(find.descendant(of: find.byType(PaintPanel), matching: find.byIcon(Icons.delete_outline)).first);
+    await tap(find.descendant(of: find.byType(PaintPanel), matching: findBsIcon(BsIcons.delete)).first);
     expect(c.paintRules, hasLength(2));
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();
@@ -441,7 +443,7 @@ void main() {
     c.startSpec(OpSpec.of(FeatureType.primitive)!);
     await t.pumpAndSettle();
     final width = find.byKey(const ValueKey('spec-width'));
-    await tap(find.descendant(of: width, matching: find.byIcon(Icons.straighten)));
+    await tap(find.descendant(of: width, matching: findBsIcon(BsIcons.toolDimension)));
     c.setGeoKind(GeoKind.face);
     c.pickInModel(face(0));
     c.pickInModel(face(10));
