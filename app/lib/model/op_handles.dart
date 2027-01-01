@@ -37,6 +37,8 @@ class OpHandle {
     this.min,
     this.max,
     this.label = '',
+    this.stem = 0,
+    this.snap = true,
   });
 
   final String id;
@@ -57,6 +59,12 @@ class OpHandle {
   final Color color;
   final double? min, max;
   final String label;
+
+  /// linear: при каком значении начинается стержень.
+  final double stem;
+
+  /// Привязывать протяжку к вершинам и рёбрам модели.
+  final bool snap;
 
   double clamp(double v) =>
       v.clamp(min ?? -double.infinity, max ?? double.infinity).toDouble();
@@ -136,8 +144,9 @@ class HandleShape {
     final c = size.center(Offset.zero);
     final v = value ?? h.value;
     if (h.kind == HandleKind.linear) {
-      base = _p(cam, h.origin, c);
-      final perMm = _p(cam, OpHandle.add(h.origin, h.dir), c) - base;
+      base = _p(cam, h.stem == 0 ? h.origin : h.at(h.stem), c);
+      final perMm =
+          _p(cam, OpHandle.add(h.origin, h.dir), c) - _p(cam, h.origin, c);
       final l = perMm.distance;
       screenDir = l < 1e-6 ? const Offset(0, -1) : perMm / l;
       // Стрелка видна и при малых значениях: ручка не ближе 36 px от

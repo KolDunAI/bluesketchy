@@ -83,7 +83,9 @@
 
 `set_view` — камера и отображение в открытом окне (`app/lib/agent/view_tool.dart`). Поля: `view` (front, back, left, right,
 top, bottom, iso, iso_back, iso_left, iso_right_back, iso_bottom) или `direction` [x, y, z]; `fit` (при смене вида true),
-`center` [x, y, z], `zoom`; `display` (shaded, hidden_edges, drawing, no_edges, light — свет и тени). Без полей — текущий вид.
+`center` [x, y, z], `zoom`; `display` (shaded, hidden_edges, drawing, no_edges, light — свет и тени);
+`section` {axis: x | y | z | off, offset, flip} — разрез показанной модели плоскостью, сама модель не меняется. Без полей —
+текущий вид.
 Ответ приходит, когда камера доехала.
 
 ## Управление из Claude Code
