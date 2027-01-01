@@ -606,6 +606,7 @@ class GpuEdgeStyle {
     this.hiddenWidth = 1.2,
     this.dash = 5,
     this.gap = 4,
+    this.contours = true,
   }) : selectedOnly = false;
 
   /// Режим «Без рёбер»: только выбранные, остальные прозрачны.
@@ -619,9 +620,14 @@ class GpuEdgeStyle {
       selectedWidth = 3.5,
       hiddenWidth = 1.2,
       dash = 5,
-      gap = 4;
+      gap = 4,
+      contours = false;
 
   final bool selectedOnly;
+
+  /// Очерк гладких граней и границы скруглений. Их поиск по новой сетке
+  /// дольше самого кадра: пока двигают разрез, обходимся рёбрами.
+  final bool contours;
   final Color color;
   final Color selected;
 
@@ -642,7 +648,8 @@ class GpuEdgeStyle {
       other.hidden == hidden &&
       other.smooth == smooth &&
       other.smoothWidth == smoothWidth &&
-      other.width == width;
+      other.width == width &&
+      other.contours == contours;
 
   @override
   int get hashCode => Object.hash(color, selected, hidden, smooth, width);

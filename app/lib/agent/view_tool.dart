@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import '../model/model_view.dart' show Camera, ModelDisplay;
+import '../state/section_state.dart';
 import 'mcp_server.dart';
 import 'model_render.dart' show kAgentViews;
 import 'model_tools.dart' show ModelToolHost;
@@ -22,6 +23,13 @@ abstract class EditorViewHost {
   List<double> get center;
 
   void setDisplay(ModelDisplay d);
+
+  /// Включённый разрез; null — модель целая.
+  SectionState? get section;
+
+  /// Разрезать показанную модель плоскостью поперёк оси ([offset] —
+  /// координата на ней); null — убрать разрез.
+  void setSection(SectionKind? kind, {double? offset, bool? flip});
 
   /// Плавно повернуть камеру; завершается, когда она доехала. [dir] — откуда
   /// смотрим, [fit] — вписать модель, [center] — что поставить в середину,
@@ -74,6 +82,16 @@ McpTool viewTool(ModelToolHost host) => McpTool(
       'enum': _displays.keys.toList(),
       'description': 'shaded — обычный, hidden_edges — с невидимыми рёбрами, drawing — чертёж, no_edges — без рёбер, light — свет и тени от источников модели',
     },
+    'section': {
+      'type': 'object',
+      'properties': {
+        'axis': {'type': 'string', 'enum': ['x', 'y', 'z', 'off']},
+        'offset': {'type': 'number', 'description': 'координата плоскости на оси, мм; по умолчанию середина модели'},
+        'flip': {'type': 'boolean', 'description': 'false — снята сторона с большей координатой, true — с меньшей; по умолчанию ближняя к зрителю'},
+      },
+      'required': ['axis'],
+      'description': 'разрез: посмотреть внутрь модели, сама модель не меняется; axis=off убирает',
+    },
   },
   (a) async {
     EditorViewHost need() => EditorViewHost.current ?? (throw StateError('Проект не открыт'));
@@ -99,13 +117,26 @@ McpTool viewTool(ModelToolHost host) => McpTool(
         : _displays[a['display']] ??
               (throw ArgumentError('нет отображения "${a['display']}"; есть ${_displays.keys.join(', ')}'));
 
+    final sec = a['section'];
+    SectionKind? axis;
+    if (sec != null) {
+      const axes = {'x': SectionKind.x, 'y': SectionKind.y, 'z': SectionKind.z, 'off': null};
+      if (sec is! Map || !axes.containsKey(sec['axis'])) throw ArgumentError('section.axis: нужно x, y, z или off');
+      if (sec['offset'] is! num? || sec['flip'] is! bool?) throw ArgumentError('section: offset — число, flip — true или false');
+      axis = axes[sec['axis']];
+    }
+
     final moves = dir != null || fit || center != null || zoom != 1;
-    if ((moves || display != null) && need().inSketch) {
+    if ((moves || display != null || axis != null) && need().inSketch) {
       host.beforeEdit();
       await need().modelShown();
     }
     if (display != null) need().setDisplay(display);
     if (moves) await need().moveCamera(dir: dir, fit: fit, center: center, zoom: zoom.toDouble());
+    // после поворота: снимается ближняя к зрителю сторона
+    if (sec is Map) {
+      need().setSection(axis, offset: (sec['offset'] as num?)?.toDouble(), flip: sec['flip'] as bool?);
+    }
 
     final h = need();
     final c = h.camera, cp = math.cos(c.pitch);
@@ -121,6 +152,7 @@ McpTool viewTool(ModelToolHost host) => McpTool(
       'center': [for (final x in h.center) _r(x)],
       'points_per_mm': _r(c.scale),
       'display': _displays.entries.firstWhere((e) => e.value == h.display).key,
+      if (h.section case final s?) 'section': {'by': s.kind.name, 'offset': _r(s.offset), 'flip': s.flip},
     });
   },
   readOnly: true,

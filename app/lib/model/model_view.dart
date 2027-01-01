@@ -13,6 +13,7 @@ import '../core/core_api.dart';
 import 'gpu_view.dart';
 import 'light_view.dart';
 import 'op_handles.dart';
+import 'section.dart';
 import '../canvas/blueprint_painter.dart' show paintPlacedImage;
 import '../state/editor_controller.dart' show Sketch3d, SketchPick;
 import 'pick.dart';
@@ -389,7 +390,11 @@ class ModelView extends StatefulWidget {
     this.selectedLight,
     this.onPickLight,
     this.onOpenLight,
+    this.sceneMoving = false,
   });
+
+  /// Сцена меняется каждый кадр (двигают разрез): рисуем как при вращении.
+  final bool sceneMoving;
 
   /// Фото на плоскостях.
   final List<(PlacedImage, ui.Image)> images;
@@ -1112,7 +1117,7 @@ class ModelViewState extends State<ModelView> {
                 pos,
                 _handleV0,
               );
-              final sn = _snapWorld(pos);
+              final sn = h.snap ? _snapWorld(pos) : null;
               _snapScreen = null;
               if (sn != null) {
                 v = h.valueOf(sn.$1, near: v);
@@ -1221,6 +1226,7 @@ class ModelViewState extends State<ModelView> {
                       valueListenable: widget.camera,
                       builder: (context, cam, _) {
                         final scene = widget.scene;
+                        final moving = _moving || widget.sceneMoving;
                         final picks = widget.pickScene == null
                             ? widget.picks
                             : const <ModelPick>[];
@@ -1236,7 +1242,7 @@ class ModelViewState extends State<ModelView> {
                           final gpu = GpuView.instance != null;
                           // при вращении — 1 px на логическую точку (с
                           // видеокартой — чуть чётче), в покое — чётче
-                          final res = _moving
+                          final res = moving
                               ? (gpu ? math.min(dpr, 1.5) : 1.0)
                               : math.min(dpr, 2.0);
                           final drawing =
@@ -1246,7 +1252,7 @@ class ModelViewState extends State<ModelView> {
                           final edges = widget.display.hasEdges;
                           final gpuEdges =
                               gpu &&
-                              _moving &&
+                              moving &&
                               (edges ||
                                   picks.any((x) => x.kind == PickKind.edge)) &&
                               (widget.lightMode || _heavy(widget.scene));
@@ -1262,6 +1268,7 @@ class ModelViewState extends State<ModelView> {
                                           BlueprintColors.selected,
                                         )
                                       : GpuEdgeStyle(
+                                          contours: !widget.sceneMoving,
                                           color: Colors.white.withValues(
                                             alpha: 0.95,
                                           ),
@@ -1293,6 +1300,7 @@ class ModelViewState extends State<ModelView> {
                           // остаётся обычным
                           lit =
                               widget.display == ModelDisplay.light &&
+                              scene is! SectionScene &&
                               scene.lights.any((l) => l.on);
                           final litKey = !lit
                               ? null
@@ -1324,7 +1332,8 @@ class ModelViewState extends State<ModelView> {
                             faces = li;
                             drawCam = li.key.camera;
                           } else if (f != null &&
-                              identical(f.key.scene, scene) &&
+                              (identical(f.key.scene, scene) ||
+                                  widget.sceneMoving) &&
                               f.key.size == _size &&
                               listEquals(f.key.picks, picks) &&
                               f.key.drawingFill == k.drawingFill) {
@@ -1355,7 +1364,7 @@ class ModelViewState extends State<ModelView> {
                             // тяжёлая модель: при вращении без рёбер
                             // (проверка их видимости — самое дорогое)
                             coarse:
-                                _moving &&
+                                moving &&
                                 (widget.lightMode || _heavy(widget.scene)),
                             picks: widget.pickScene == null
                                 ? widget.picks
@@ -1596,6 +1605,9 @@ class ScenePainter extends CustomPainter {
           _paintSelectedEdges(canvas, _selectedEdgeParts(b, center, zb!));
         }
       }
+    }
+    if (s is SectionScene && edges && zb != null) {
+      _paintHatch(canvas, center, s, zb);
     }
     _paintImages(canvas, center, s, front: true);
     final g = ghost;
@@ -2235,6 +2247,33 @@ class ScenePainter extends CustomPainter {
       ),
       BlendMode.dst,
       Paint(),
+    );
+  }
+
+  /// Штриховка среза; предпросмотр полупрозрачный — без неё.
+  void _paintHatch(
+    Canvas canvas,
+    Offset center,
+    SectionScene s,
+    _DepthBuffer zb,
+  ) {
+    final out = <Offset>[];
+    for (final (i, h) in s.hatch(camera.scale).indexed) {
+      if (!_isSolid(s.bodies[i])) continue;
+      for (var k = 0; k < h.length; k += 6) {
+        zb.visibleParts(
+          camera.project(h[k], h[k + 1], h[k + 2], center),
+          camera.project(h[k + 3], h[k + 4], h[k + 5], center),
+          out,
+        );
+      }
+    }
+    canvas.drawPoints(
+      ui.PointMode.lines,
+      out,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.55)
+        ..strokeWidth = 1,
     );
   }
 
@@ -3811,8 +3850,8 @@ Uint8List? gpuRasterFaces(FaceKey k) {
     selected: BlueprintColors.selected,
     fill: k.drawingFill,
     edges: k.edges,
-    silhouettes: k.edges?.selectedOnly ?? false ? null : _SilEdges.curved,
-    smooth: _SilEdges.smooth,
+    silhouettes: k.edges?.contours ?? true ? _SilEdges.curved : null,
+    smooth: k.edges?.contours ?? true ? _SilEdges.smooth : null,
     scale: c.scale,
   );
 }

@@ -217,6 +217,7 @@ class EditorCommands {
     this.agentOpen = false,
     this.onParams,
     this.onSliders,
+    this.onSection,
     this.browserOpen = false,
     this.onDrawing,
     this.onExportStl,
@@ -262,6 +263,9 @@ class EditorCommands {
 
   /// Меню слайдеров поверх модели.
   final VoidCallback? onSliders;
+
+  /// Включить или убрать разрез.
+  final VoidCallback? onSection;
   final bool browserOpen;
 
   /// Лист с видами модели.
@@ -971,6 +975,16 @@ class EditorCommands {
         : c.inOperation || c.bodyCount == 0
         ? null
         : c.toggleMeasure,
+  );
+
+  Command get section => Command(
+    id: 'section',
+    label: 'Разрез',
+    icon: TablerIcons.slice,
+    keyLabel: 'Shift+X',
+    keys: const [SingleActivator(LogicalKeyboardKey.keyX, shift: true)],
+    active: c.section != null || c.sectionPick != null,
+    run: c.bodyCount == 0 ? null : onSection,
   );
 
   Command get boolean => Command(
@@ -1732,18 +1746,11 @@ class EditorCommands {
         'Проверить',
         Icons.rule,
         tab: 'Тело',
-        featured: [measure],
+        featured: [measure, section],
         sections: [
           MenuSection([
             e(measure),
-            e(
-              stub(
-                'section',
-                'Сечение',
-                Icons.vertical_split_outlined,
-                key: 'Shift+X',
-              ),
-            ),
+            e(section),
           ]),
         ],
       ),
@@ -1801,6 +1808,7 @@ class EditorCommands {
       chamfer,
       plane,
       measure,
+      section,
       drawing,
       paint,
       exportStl,

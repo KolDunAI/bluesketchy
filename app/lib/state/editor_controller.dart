@@ -5,12 +5,14 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core_api.dart';
+import 'section_state.dart';
 import 'sketch_measure.dart';
 import '../model/op_handles.dart';
 import '../canvas/blueprint_painter.dart' show SheetImage;
 import '../canvas/sketch_topology.dart';
 import '../model/model_view.dart' show PickLine;
 import '../model/pick.dart';
+import '../model/section.dart';
 import '../picture/picture_file.dart';
 import 'geo_pick.dart';
 import 'op_specs.dart';
@@ -911,6 +913,7 @@ class EditorController extends ChangeNotifier {
   void _refreshScene() {
     final old = scene;
     scene = doc.acquireScene();
+    _followSection();
     old?.release();
   }
 
@@ -1234,6 +1237,8 @@ class EditorController extends ChangeNotifier {
   bool escape() {
     if (geoPick != null) {
       cancelGeoPick();
+    } else if (sectionPick != null && !inOperation) {
+      sectionPick = null;
     } else if (replacingFrom != null) {
       replacingFrom = null;
     } else if (editingDimension != null) {
@@ -3473,6 +3478,12 @@ class EditorController extends ChangeNotifier {
     if (mode != EditorMode.model || measuring || geoPick != null) {
       return const [];
     }
+    if (sectionPick != null && !inOperation) {
+      if (sectionPick != SectionKind.path) return const [];
+      return [
+        for (final s in sketches3d) Sketch3d(s.sketchId, s.curves, const []),
+      ];
+    }
     // пока поле операции ждёт оси, области или точки, из чертежей берётся
     // только то же самое (остальное временно не выбирается)
     bool regions, curves, points;
@@ -3554,6 +3565,13 @@ class EditorController extends ChangeNotifier {
   /// включить или выключить область; без операции — выделить.
   void pickSketch(SketchPick p) {
     if (geoPick != null) return;
+    if (sectionPick == SectionKind.path && !inOperation) {
+      if (p.entity != null) {
+        _sectionByCurve(p);
+        notifyListeners();
+      }
+      return;
+    }
     if (_tryReplaceRef(p.profile ?? p.ref)) return;
     final op = operation;
     if (op?.spec != null) {
@@ -5511,6 +5529,7 @@ class EditorController extends ChangeNotifier {
   /// Что выбирать касанием в 3D-виде сейчас.
   bool get pickEdges {
     if (geoPick != null) return geoKind == GeoKind.edge;
+    if (sectionPick != null && !inOperation) return false;
     if (replacingRef != null) return true;
     final op = operation;
     if (op == null) return modelFilter & ModelFilter.edges != 0;
@@ -5537,6 +5556,8 @@ class EditorController extends ChangeNotifier {
 
   bool get pickFaces => geoPick != null
       ? geoKind == GeoKind.face || geoKind == GeoKind.object
+      : sectionPick != null && !inOperation
+      ? sectionPick == SectionKind.face
       : _pickFaces;
 
   bool get _pickFaces =>
@@ -6171,6 +6192,13 @@ class EditorController extends ChangeNotifier {
     if (g != null) {
       final b = p == null || geoKind != GeoKind.object ? p : _bodyPick(p);
       if (b != null) _takeGeo(b.ref);
+      return;
+    }
+    if (sectionPick != null && !inOperation) {
+      if (sectionPick == SectionKind.face && p?.kind == PickKind.face) {
+        _sectionByFace(p!);
+        notifyListeners();
+      }
       return;
     }
     if (p != null && _tryReplaceRef(p.ref)) return;
@@ -6857,7 +6885,181 @@ class EditorController extends ChangeNotifier {
 
   /// Стрелку потянули: значение в параметр операции. Пока тянут —
   /// предпросмотр не чаще раза в 80 мс, на отпускании — сразу.
+  // --- разрез: вид изнутри, модель не меняется ---
+
+  /// Включённый разрез; null — модель целая.
+  SectionState? section;
+
+  /// Ждём касания: плоской грани или линии чертежа.
+  SectionKind? sectionPick;
+
+  /// Разрез двигают прямо сейчас.
+  bool sectionMoving = false;
+
+  final _cutScenes = <SectionScene>[];
+
+  /// [s] с учётом разреза — только для показа и выбора на экране.
+  Scene? sectioned(Scene? s) {
+    final cut = section?.cut;
+    if (s == null || cut == null) {
+      if (cut == null) _cutScenes.clear();
+      return s;
+    }
+    for (final k in _cutScenes) {
+      if (identical(k.source, s) && k.cut == cut) return k;
+    }
+    // сцена и сцена «до операции»: больше двух сразу не показываем
+    if (_cutScenes.length > 1) _cutScenes.removeAt(0);
+    final k = SectionScene(s, cut);
+    _cutScenes.add(k);
+    return k;
+  }
+
+  /// Включить разрез; [view] — направление на зрителя: снимается ближняя к
+  /// нему половина. Для грани и пути, если ничего не выбрано, ждём касания.
+  void startSection(SectionKind kind, {List<double>? view}) {
+    final s = scene;
+    if (s == null || mode != EditorMode.model) return;
+    _sectionView = view;
+    sectionPick = null;
+    switch (kind) {
+      case SectionKind.x || SectionKind.y || SectionKind.z:
+        final n = [0.0, 0.0, 0.0]..[kind.index] = 1;
+        final (lo, hi) = SectionState.boundsOf(s);
+        final i = kind.index;
+        section = SectionState(
+          kind,
+          SectionCut.plane(const [0, 0, 0], n),
+          offset: _tenth((lo[i] + hi[i]) / 2),
+          flip: view != null && view[i] < -1e-6,
+        );
+      case SectionKind.face:
+        final p = modelPicks.where((p) => p.kind == PickKind.face).firstOrNull;
+        if (p == null || !_sectionByFace(p)) sectionPick = kind;
+      case SectionKind.path:
+        final p = sketchPicks.where((p) => p.entity != null).firstOrNull;
+        if (p == null || !_sectionByCurve(p)) sectionPick = kind;
+    }
+    notifyListeners();
+  }
+
+  List<double>? _sectionView;
+
+  static double _tenth(double v) => (v * 10).round() / 10;
+
+  void stopSection() {
+    section = null;
+    sectionPick = null;
+    sectionMoving = false;
+    _cutScenes.clear();
+    notifyListeners();
+  }
+
+  bool _sectionByFace(ModelPick p) {
+    final s = scene;
+    if (s == null) return false;
+    FaceInfo? f;
+    try {
+      f = s.faceInfo(p.bodyIndex, p.index);
+    } on CoreException {
+      f = null;
+    }
+    final o = f?.origin, n = f?.normal;
+    if (f == null || !f.planar || o == null || n == null) {
+      showNotice('Нужна плоская грань');
+      return false;
+    }
+    final st = SectionState(SectionKind.face, SectionCut.plane(o, n));
+    // на самой грани снимать нечего: начинаем с середины модели под ней
+    final (lo, hi) = st.range(s);
+    section = st.copyWith(offset: _tenth(lo < -1e-3 ? lo / 2 : hi / 2));
+    sectionPick = null;
+    return true;
+  }
+
+  bool _sectionByCurve(SketchPick p) {
+    final base = _curveCut(p.sketchId, p.entity!);
+    if (base == null) {
+      showNotice('По этой линии разрезать нельзя');
+      return false;
+    }
+    final v = _sectionView;
+    final st = SectionState(
+      SectionKind.path,
+      base,
+      sketchId: p.sketchId,
+      curveId: p.entity!,
+    );
+    section = st.copyWith(
+      // замкнутый путь снимает то, что внутри
+      flip: !base.closed && v != null && OpHandle.dot(st.dir, v) < -1e-6,
+    );
+    sectionPick = null;
+    return true;
+  }
+
+  SectionCut? _curveCut(int sketchId, int curveId) {
+    final sk = sketches3d.where((s) => s.sketchId == sketchId).firstOrNull;
+    if (sk == null) return null;
+    try {
+      final pl = doc.sketchPlane(sketchId);
+      final path = sectionPath(
+        [for (final c in sk.curves) (id: c.id, pts: c.pts)],
+        curveId,
+        pl,
+      );
+      if (path == null) return null;
+      final cut = SectionCut(
+        origin: pl.origin,
+        u: pl.xDir,
+        v: pl.yDir,
+        path: path.$1,
+        closed: path.$2,
+      );
+      return cut.valid ? cut : null;
+    } on CoreException {
+      return null;
+    }
+  }
+
+  /// Чертёж поправили — разрез идёт за линией. Чертёж скрыт или линии
+  /// больше нет — остаётся прежний путь.
+  void _followSection() {
+    final st = section;
+    if (st == null || st.kind != SectionKind.path) return;
+    final base = _curveCut(st.sketchId, st.curveId);
+    if (base != null) section = st.copyWith(base: base);
+  }
+
+  void setSectionOffset(double v, {bool moving = false}) {
+    final st = section;
+    if (st == null || !v.isFinite) return;
+    section = st.copyWith(offset: v);
+    sectionMoving = moving;
+    notifyListeners();
+  }
+
+  void flipSection() {
+    final st = section;
+    if (st == null) return;
+    section = st.copyWith(flip: !st.flip);
+    notifyListeners();
+  }
+
+  /// Стрелка разреза; во время операции место занимают её стрелки.
+  List<OpHandle> get sectionHandles {
+    final s = scene, st = section;
+    if (s == null || st == null || inOperation || sectionPick != null) {
+      return const [];
+    }
+    return [st.handle(s)];
+  }
+
   void dragHandle(OpHandle h, double v, bool done) {
+    if (h.id == 'section') {
+      setSectionOffset((v * 1000).round() / 1000, moving: !done);
+      return;
+    }
     final op = operation;
     if (op == null) return;
     void apply(FeatureOp o) {
