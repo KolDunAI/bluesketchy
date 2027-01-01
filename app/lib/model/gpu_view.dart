@@ -606,7 +606,22 @@ class GpuEdgeStyle {
     this.hiddenWidth = 1.2,
     this.dash = 5,
     this.gap = 4,
-  });
+  }) : selectedOnly = false;
+
+  /// Режим «Без рёбер»: только выбранные, остальные прозрачны.
+  const GpuEdgeStyle.onlySelected(this.selected)
+    : selectedOnly = true,
+      color = const Color(0x00000000),
+      hidden = null,
+      smooth = null,
+      smoothWidth = 1.2,
+      width = 2.4,
+      selectedWidth = 3.5,
+      hiddenWidth = 1.2,
+      dash = 5,
+      gap = 4;
+
+  final bool selectedOnly;
   final Color color;
   final Color selected;
 
@@ -621,6 +636,7 @@ class GpuEdgeStyle {
   @override
   bool operator ==(Object other) =>
       other is GpuEdgeStyle &&
+      other.selectedOnly == selectedOnly &&
       other.color == color &&
       other.selected == selected &&
       other.hidden == hidden &&
