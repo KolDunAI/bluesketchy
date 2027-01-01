@@ -108,6 +108,21 @@ void main() {
     });
   }
 
+  // полоска прокручивается вбок, кнопка может быть за краем: зависит от шрифта
+  Future<void> tapArea(WidgetTester t, String region) async {
+    final chip = find.byKey(ValueKey('area.$region'));
+    if (chip.evaluate().isEmpty) {
+      await t.drag(
+        find.byKey(const ValueKey('area-strip')),
+        const Offset(600, 0),
+      );
+      await t.pumpAndSettle();
+    }
+    await t.ensureVisible(chip);
+    await t.pumpAndSettle();
+    await t.tap(chip);
+  }
+
   testWidgets('вырез тенью: полоска, список, скрытый чертёж', (t) async {
     final doc = core!.newDocument(name: 'Тест');
     if (!core!.has3d) return;
@@ -170,13 +185,13 @@ void main() {
     await shot(t, 'strip');
 
     // область из строки и обратно
-    await t.tap(find.byKey(ValueKey('area.${regions.last}')));
+    await tapArea(t, regions.last);
     await settle(t, c);
     expect(op.values['profiles'], unorderedEquals(regions));
     expect(c.highlightedSketchPicks, hasLength(2));
     await shot(t, 'strip2');
     for (final r in regions) {
-      await t.tap(find.byKey(ValueKey('area.$r')));
+      await tapArea(t, r);
       await settle(t, c);
     }
     expect(op.values['profiles'], isEmpty);
