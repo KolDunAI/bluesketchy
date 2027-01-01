@@ -14,6 +14,7 @@ import '../model/pick.dart';
 import '../picture/picture_file.dart';
 import 'geo_pick.dart';
 import 'op_specs.dart';
+import 'param_slider.dart';
 
 /// Режимы редактора (план UI, «Конечный автомат режимов»).
 enum EditorMode { sketch, model }
@@ -723,6 +724,7 @@ class EditorController extends ChangeNotifier {
   }) {
     _sub = core.events.where((e) => e.docId == doc.id).listen(_onEvent);
     _refreshDoc();
+    _loadSliders();
     _autosave = Timer.periodic(
       const Duration(seconds: 60),
       (_) => save(recovery: true),
@@ -870,6 +872,7 @@ class EditorController extends ChangeNotifier {
         if (e.kind == CoreEventKind.recomputeDone) _refreshScene();
       default:
     }
+    _applySlide();
     notifyListeners();
   }
 
@@ -4355,6 +4358,7 @@ class EditorController extends ChangeNotifier {
       session != null ? session!.undoState.canRedo : undoState.canRedo;
 
   void undo() {
+    endSlide();
     if (placed.isNotEmpty || chainPoint != null) {
       _resetDraw();
       notifyListeners();
@@ -4366,6 +4370,7 @@ class EditorController extends ChangeNotifier {
   }
 
   void redo() {
+    endSlide();
     _guard(() => session != null ? session!.redo() : doc.redo());
     _refreshDoc();
   }
@@ -7397,6 +7402,175 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  // ---------------------------------------------------------------------
+  // Слайдеры параметров
+  // ---------------------------------------------------------------------
+
+  Map<int, ParamSlider> _sliders = {};
+
+  ParamSlider? sliderOf(int param) => _sliders[param];
+
+  /// Включённые слайдеры в порядке таблицы параметров. Слайдер удалённого
+  /// параметра не показывается, но вернётся вместе с ним после отмены.
+  List<(Parameter, ParamSlider)> get sliders => [
+    for (final kind in ParamKind.values)
+      for (final p in params)
+        if (_sliders[p.id] case final s? when p.kind == kind) (p, s),
+  ];
+
+  /// Слайдеры, которые показаны поверх модели.
+  List<(Parameter, ParamSlider)> get floatingSliders => [
+    for (final x in sliders)
+      if (x.$2.floating) x,
+  ];
+
+  void _loadSliders() {
+    try {
+      final data = doc.getEntry(ParamSlider.entryName);
+      if (data == null) return;
+      final j = jsonDecode(utf8.decode(data));
+      if (j is! List) return;
+      _sliders = {
+        for (final s in j.map(ParamSlider.fromJson).nonNulls) s.param: s,
+      };
+    } on Object {
+      // повреждённая запись — без слайдеров
+    }
+  }
+
+  void _storeSliders(Map<int, ParamSlider> next) {
+    try {
+      doc.setEntry(
+        ParamSlider.entryName,
+        next.isEmpty
+            ? null
+            : utf8.encode(jsonEncode([for (final s in next.values) s.toJson()])),
+      );
+      _sliders = next;
+      _saveSoon();
+    } on CoreException catch (e) {
+      message = e.message;
+    }
+    notifyListeners();
+  }
+
+  /// Включить или убрать слайдер параметра.
+  void toggleSlider(Parameter p) {
+    if (_sliders.containsKey(p.id)) {
+      if (_slide?.param == p.id) endSlide();
+      _storeSliders({..._sliders}..remove(p.id));
+      return;
+    }
+    if (_measuredOnly(p)) {
+      showNotice('${p.name} — справочный размер: его можно только измерить');
+      return;
+    }
+    _storeSliders({..._sliders, p.id: ParamSlider.around(p)});
+  }
+
+  void updateSlider(ParamSlider s) => updateSliders([s]);
+  void updateSliders(Iterable<ParamSlider> list) =>
+      _storeSliders({..._sliders, for (final s in list) s.param: s});
+
+  /// Справочный размер чертежа: значение задаёт геометрия.
+  bool _measuredOnly(Parameter p) {
+    if (p.kind != ParamKind.dimension) return false;
+    try {
+      final snap = session?.featureId == p.owner
+          ? sketch
+          : doc.sketchSnapshot(p.owner);
+      return snap.constraints.any((x) => x.paramId == p.id && !x.driving);
+    } on CoreException {
+      return false;
+    }
+  }
+
+  /// Параметр, который сейчас тянут: все значения — один шаг отмены.
+  ({int param, String before})? _slide;
+  String? _slideExpr; // ещё не отдано ядру
+
+  /// Начать протяжку слайдера [param].
+  void startSlide(int param) {
+    endSlide();
+    final p = params.where((x) => x.id == param).firstOrNull;
+    if (p == null || p.formula || inOperation) return;
+    message = null;
+    try {
+      doc.beginGroup('Слайдер ${p.name}');
+      _slide = (param: param, before: p.expr);
+    } on CoreException catch (e) {
+      message = e.message;
+      notifyListeners();
+    }
+  }
+
+  /// Новое число (мм, градусы) во время протяжки. Тяжёлая модель не
+  /// пересчитывается на каждый пиксель: следующее значение ждёт конца
+  /// пересчёта, промежуточные пропускаются.
+  void slideTo(double value) {
+    final p = params.where((x) => x.id == _slide?.param).firstOrNull;
+    if (p == null) return;
+    final e = sliderExpr(p, value);
+    _slideExpr = e == p.expr ? null : e;
+    _applySlide();
+  }
+
+  void _applySlide({bool now = false}) {
+    final e = _slideExpr, s = _slide;
+    if (e == null || s == null) return;
+    // размеры открытого чертежа решаются сразу, модель подождёт
+    if (!now && session == null && timeline.computing) return;
+    _slideExpr = null;
+    final err = setParamExpr(s.param, e);
+    if (err == null) return;
+    message = err;
+    // ядро отменило всю группу: продолжаем с новой
+    _endGroup();
+    try {
+      doc.beginGroup('Слайдер');
+    } on CoreException {
+      _slide = null;
+    }
+  }
+
+  void _endGroup() {
+    try {
+      doc.endGroup();
+    } on CoreException {
+      // группы уже нет: ядро закрыло её при ошибке
+    }
+  }
+
+  /// Конец протяжки: последнее значение — в модель, шаг — в историю.
+  void endSlide() {
+    final s = _slide;
+    if (s == null || _disposed) return;
+    _applySlide(now: true);
+    final p = params.where((x) => x.id == s.param).firstOrNull;
+    final own = p == null || p.owner != session?.featureId
+        ? null
+        : sketch.constraints
+              .where((x) => x.paramId == p.id && x.driving)
+              .firstOrNull;
+    if (own != null && p!.expr != s.before) {
+      // размер открытого чертежа: у него своя история отмены
+      setParamExpr(s.param, s.before);
+      _endGroup();
+      final keep = editingDimension;
+      final err = setDimensionExpr(own.id, p.expr);
+      editingDimension = keep;
+      if (err != null) message = err;
+    } else {
+      _endGroup();
+    }
+    _slide = null;
+    _slideExpr = null;
+    _refreshDoc();
+    _refreshSketch();
+    _saveSoon();
+    notifyListeners();
+  }
+
   void suppress(FeatureInfo f) =>
       _guard(() => doc.suppressFeature(f.id, !f.suppressed));
   void deleteFeature(FeatureInfo f) => _guard(() => doc.deleteFeature(f.id));
@@ -7910,6 +8084,7 @@ class EditorController extends ChangeNotifier {
   /// Закрыть проект: зафиксировать скетч и сохранить в фоне ([pendingSave]):
   /// окно закрывается сразу, документ закроется после записи.
   Future<void> closeProject() {
+    endSlide();
     if (operation != null) cancelOperation();
     if (session != null) {
       final s = session!;
