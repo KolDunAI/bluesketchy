@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core_api.dart';
@@ -74,7 +75,17 @@ enum ModelTool { none, extrude }
 enum GlyphVisibility { all, selected, hidden }
 
 /// Вид опоры для режима опорной геометрии.
-enum DatumSlot { plane, axis, point, curvedFace }
+enum DatumSlot {
+  plane('плоская грань или плоскость'),
+  axis('ребро, ось или отрезок'),
+  point('круговое ребро, точка или отрезок (середина)'),
+  curvedFace('цилиндрическая, коническая грань');
+
+  const DatumSlot(this.hint);
+
+  /// Что коснуться.
+  final String hint;
+}
 
 /// Режим опорной плоскости, оси или точки (bs: plane/axis/point.mode).
 class DatumMode {
@@ -380,6 +391,28 @@ class FeatureOp {
     for (final f in spec?.fields ?? const <OpField>[])
       if (f.isPick && f.active(values)) f,
   ];
+
+  /// Чертежи, чьи области выбраны или были выбраны в этой операции: они
+  /// видны и есть в списке областей, даже если скрыты.
+  final Set<int> areaSketches = {};
+
+  void noteAreaSketches() {
+    final refs = <Object?>[
+      if (spec == null) ...profiles,
+      for (final f in spec?.fields ?? const <OpField>[])
+        if (f.kind == FieldKind.profiles)
+          ...(values[f.key] as List? ?? const []),
+    ];
+    for (final r in refs) {
+      final m = RegExp(r'^sketch:(\d+)/').firstMatch('$r');
+      if (m != null) areaSketches.add(int.parse(m[1]!));
+    }
+    if (spec == null &&
+        sketchId != 0 &&
+        profiles.any((x) => !x.startsWith('face:'))) {
+      areaSketches.add(sketchId);
+    }
+  }
 
   OpField? get activePick {
     final fs = pickFields;
@@ -3380,17 +3413,32 @@ class EditorController extends ChangeNotifier {
   List<SketchPick> sketchPicks = [];
 
   Scene? _s3dScene;
+  final _s3dById = <int, Sketch3d?>{};
+  List<int> _s3dIds = const [];
   List<Sketch3d> _s3d = const [];
 
-  /// Видимые чертежи в 3D для выбора касанием (кэш по сцене).
+  /// Видимые чертежи в 3D для выбора касанием (кэш по сцене) и чертежи,
+  /// чьи области выбраны в текущей операции, даже скрытые.
   List<Sketch3d> get sketches3d {
     final sc = scene;
     if (sc == null) return const [];
-    if (identical(sc, _s3dScene)) return _s3d;
-    _s3dScene = sc;
-    final out = <Sketch3d>[];
-    for (final w in sc.sketches) {
-      final id = w.featureId;
+    final fresh = !identical(sc, _s3dScene);
+    if (fresh) {
+      _s3dScene = sc;
+      _s3dById.clear();
+    }
+    final ids = [for (final w in sc.sketches) w.featureId];
+    for (final id in operation?.areaSketches ?? const <int>{}) {
+      if (!ids.contains(id)) ids.add(id);
+    }
+    if (!fresh && listEquals(ids, _s3dIds)) return _s3d;
+    _s3dIds = ids;
+    return _s3d = [
+      for (final id in ids) ?_s3dById.putIfAbsent(id, () => _sketch3d(id)),
+    ];
+  }
+
+  Sketch3d? _sketch3d(int id) {
       try {
         final pl = doc.sketchPlane(id);
         List<double> wp(double x, double y) => [
@@ -3453,21 +3501,17 @@ class EditorController extends ChangeNotifier {
           }
           curves.add((id: e.id, construction: e.construction, pts: pts));
         }
-        out.add(
-          Sketch3d(id, curves, [
-            for (final pr in doc.sketchProfiles(id))
-              (
-                id: pr.id,
-                outer: poly(pr.outer),
-                holes: [for (final h in pr.holes) poly(h)],
-              ),
-          ], points),
-        );
+        return Sketch3d(id, curves, [
+          for (final pr in doc.sketchProfiles(id))
+            (
+              id: pr.id,
+              outer: poly(pr.outer),
+              holes: [for (final h in pr.holes) poly(h)],
+            ),
+        ], points);
       } on CoreException {
-        continue;
+        return null;
       }
-    }
-    return _s3d = out;
   }
 
   /// Чертежи, доступные для выбора касанием в 3D сейчас: без операции —
@@ -4464,7 +4508,9 @@ class EditorController extends ChangeNotifier {
       _setEditScene(null);
     modelPicks = [];
     sketchPicks = [];
-    operation = op;
+    operation = op..noteAreaSketches();
+    // выбора ещё не хватает — сначала модель, окно полоской
+    opCompact = !op.ready && opPick != null;
     _preview();
     notifyListeners();
   }
@@ -5438,8 +5484,120 @@ class EditorController extends ChangeNotifier {
     final op = operation;
     if (op == null) return;
     f(op);
+    op.noteAreaSketches();
     _preview();
     notifyListeners();
+  }
+
+  /// Узкий экран: окно операции свёрнуто в полоску, чтобы касаться модели.
+  bool opCompact = false;
+
+  void setOpCompact(bool v) {
+    if (opCompact == v) return;
+    opCompact = v;
+    notifyListeners();
+  }
+
+  /// Что сейчас выбирают касания по модели: подпись поля, сколько выбрано и
+  /// что коснуться. null — операции выбирать на модели нечего.
+  ({String label, String value, String hint, bool empty})? get opPick {
+    final op = operation;
+    if (op == null) return null;
+    ({String label, String value, String hint, bool empty}) one(
+      String label,
+      bool set,
+      String hint,
+    ) => (label: label, value: set ? '✓' : '—', hint: hint, empty: !set);
+    ({String label, String value, String hint, bool empty}) many(
+      String label,
+      int n,
+      String hint,
+    ) => (label: label, value: '$n', hint: hint, empty: n == 0);
+
+    if (replacingRef != null) {
+      return one('Новая ссылка', false, 'грань, ребро, линию или область');
+    }
+    if (op.spec != null) {
+      final f = op.activePick;
+      if (f == null) return null;
+      final hint = f.hint ?? f.label.toLowerCase();
+      final v = op.values[f.key];
+      if (!f.isList) return one(f.label, v != null, hint);
+      final refs = (v as List? ?? const []).cast<String>().toSet();
+      return many(f.label, regionIds(0, refs).length, hint);
+    }
+    if (op.datum != null) {
+      final (kind, label) = op.datum!.slots[op.datumSlot];
+      return one(label, op.datumRefs[op.datumSlot] != null, kind.hint);
+    }
+    if (op.usesProfiles) {
+      return switch (op.pickTarget) {
+        'direction' => one(
+          'Направление',
+          op.directionRef != null,
+          'ребро, линия, ось или плоская грань',
+        ),
+        'to' => one('До объекта', op.toRef != null, 'плоская грань или кромка'),
+        'axis' => one(
+          'Ось',
+          op.axis != null,
+          'ось, отрезок чертежа или ребро',
+        ),
+        'path' => many('Путь', op.path.length, 'рёбра модели или отрезки'),
+        _ => many(
+          'Контур',
+          regionIds(op.sketchId, op.profiles).length,
+          'области чертежей или плоские грани',
+        ),
+      };
+    }
+    if (op.usesEdges) return many('Рёбра', op.edges.length, 'рёбра модели');
+    if (op.usesFace) {
+      return one('Грань', op.face != null, 'плоская грань тела');
+    }
+    if (op.usesTarget) {
+      return one(
+        op.type == FeatureType.axis ? 'Опора оси' : 'Опора точки',
+        op.target != null,
+        op.type == FeatureType.axis
+            ? 'ребро или цилиндрическая грань'
+            : 'круговая кромка',
+      );
+    }
+    if (op.usesBodies) {
+      if (op.usesPlaneRef && op.pickingPlane) {
+        return one('Плоскость', op.planeRef != null, 'плоская грань');
+      }
+      return many(
+        op.type == FeatureType.splitBody ? 'Тело' : 'Тела',
+        op.bodies.length,
+        switch (op.type) {
+          FeatureType.boolean => 'сначала цель, затем инструменты',
+          FeatureType.patternPath => 'тела и рёбра пути',
+          FeatureType.patternLinear ||
+          FeatureType.patternCircular ||
+          FeatureType.moveBody => 'тела, а также ось или ребро',
+          _ => 'тела модели',
+        },
+      );
+    }
+    return null;
+  }
+
+  /// Выбранные области и грани: поле [field] операции по таблице или контур
+  /// выдавливания, вращения, протягивания.
+  Set<String> areaRefs([OpField? field]) {
+    final op = operation;
+    if (op == null) return const {};
+    if (field == null) return op.profiles;
+    return (op.values[field.key] as List? ?? const []).cast<String>().toSet();
+  }
+
+  /// Область [ref] чертежа [sketchId] из списка — в операцию или из неё.
+  void pickArea(int sketchId, String ref, [OpField? field]) {
+    if (field == null) return pickOperationRegion(sketchId, ref);
+    operation?.pickField = field.key;
+    setSpecRef(field, ref);
   }
 
   void _preview() {
@@ -6553,13 +6711,19 @@ class EditorController extends ChangeNotifier {
     });
   }
 
-  (int, int, Scene?) _regionsKey = (-1, 0, null);
+  (int, int, Scene?, int) _regionsKey = (-1, 0, null, 0);
   List<(FeatureInfo, List<SkProfile>)> _regions = const [];
 
   /// Видимые чертежи модели и их замкнутые области (списки в окне
-  /// операции). Пересчитывается при смене ревизии документа.
+  /// операции); чертежи с выбранными областями — и скрытые. Пересчитывается при смене ревизии документа.
   List<(FeatureInfo, List<SkProfile>)> get sketchRegions {
-    final key = (timeline.revision, operation?.editingFeature ?? 0, scene);
+    final taken = operation?.areaSketches ?? const <int>{};
+    final key = (
+      timeline.revision,
+      operation?.editingFeature ?? 0,
+      scene,
+      Object.hashAllUnordered(taken),
+    );
     if (key == _regionsKey) return _regions;
     final shown = {
       for (final w in scene?.sketches ?? const <SketchWire>[]) w.featureId,
@@ -6569,10 +6733,13 @@ class EditorController extends ChangeNotifier {
     for (final f in timeline.features) {
       if (editing != 0 && f.id == editing)
         break; // правка: только чертежи до операции
-      if (f.type != FeatureType.sketch || f.hidden || f.suppressed) continue;
-      if (shown.isNotEmpty && !shown.contains(f.id)) continue;
+      if (f.type != FeatureType.sketch || f.suppressed) continue;
+      if (!taken.contains(f.id) &&
+          (f.hidden || shown.isNotEmpty && !shown.contains(f.id))) {
+        continue;
+      }
       try {
-        out.add((f, doc.sketchProfiles(f.id)));
+        out.add((f, regionsOf(f.id)));
       } on CoreException {
         continue;
       }
@@ -7415,6 +7582,7 @@ class EditorController extends ChangeNotifier {
 
   void startReplaceRef(String? ref) {
     replacingRef = ref;
+    opCompact = ref != null;
     message = ref == null
         ? null
         : 'Коснитесь нового объекта в 3D или линии/области чертежа';

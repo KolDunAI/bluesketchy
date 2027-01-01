@@ -937,7 +937,11 @@ class _EditorScreenState extends State<EditorScreen>
       pad.left + gap + browserSide + selSide,
       topEdge,
       (rightPanel ? panelW + gap * 2 : gap) + pad.right,
-      bottomEdge,
+      // телефон: модель вписывается над окном операции, а не под ним
+      bottomEdge +
+          (narrow && c.inOperation && c.geoPick == null
+              ? math.min(_opPanelHeight ?? 0, h * 0.6) + 4
+              : 0),
     );
 
     _slidersUp = narrow;
@@ -1281,6 +1285,7 @@ class _EditorScreenState extends State<EditorScreen>
                         offstage: c.geoPick != null,
                         child: OperationPanel(
                           c: c,
+                          narrow: true,
                           onEditDistance: () =>
                               setState(() => _editingDistance = true),
                         ),

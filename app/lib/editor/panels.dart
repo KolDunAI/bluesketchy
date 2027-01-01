@@ -1371,9 +1371,14 @@ class OperationPanel extends StatefulWidget {
     super.key,
     required this.c,
     required this.onEditDistance,
+    this.narrow = false,
   });
   final EditorController c;
   final VoidCallback onEditDistance;
+
+  /// Телефон: окно снизу закрывает модель, поэтому на время выбора
+  /// сворачивается в полоску.
+  final bool narrow;
 
   @override
   State<OperationPanel> createState() => _OperationPanelState();
@@ -1400,6 +1405,8 @@ class _OperationPanelState extends State<OperationPanel> {
       ].any((v) => v.trim().isNotEmpty);
     }
     final p = GlassScope.paletteOf(context);
+    final canPick = widget.narrow && c.opPick != null;
+    if (canPick && c.opCompact) return _CompactPick(c: c, op: op);
     String value() {
       try {
         return c.doc.formatValue(
@@ -1422,13 +1429,28 @@ class _OperationPanelState extends State<OperationPanel> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            op.title,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: p.text,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  op.title,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: p.text,
+                  ),
+                ),
+              ),
+              if (canPick)
+                GlassButton(
+                  key: const ValueKey('op-collapse'),
+                  icon: BsIcons.pick,
+                  label: 'На модели',
+                  tooltip: 'Свернуть окно и выбирать на модели',
+                  small: true,
+                  onPressed: () => c.setOpCompact(true),
+                ),
+            ],
           ),
           Flexible(
             child: SingleChildScrollView(
@@ -1473,8 +1495,10 @@ class _OperationPanelState extends State<OperationPanel> {
                               icon: BsIcons.pick,
                               tooltip: 'Выбрать рёбра заново',
                               small: true,
-                              onPressed: () =>
-                                  c.updateOperation((o) => o.edges.clear()),
+                              onPressed: () {
+                                c.opCompact = true;
+                                c.updateOperation((o) => o.edges.clear());
+                              },
                             ),
                         ],
                       ),
@@ -1516,16 +1540,11 @@ class _OperationPanelState extends State<OperationPanel> {
                         value: c.datumRefLabel(op.datumRefs[i]),
                         active: i == op.datumSlot && op.datumRefs[i] == null,
                         filled: op.datumRefs[i] != null,
-                        onClear: () =>
-                            c.updateOperation((o) => o.datumRefs[i] = null),
-                        hint: switch (kind) {
-                          DatumSlot.plane => 'плоская грань или плоскость',
-                          DatumSlot.axis => 'ребро, ось или отрезок',
-                          DatumSlot.point =>
-                            'круговое ребро, точка или отрезок (середина)',
-                          DatumSlot.curvedFace =>
-                            'цилиндрическая, коническая грань',
+                        onClear: () {
+                          c.opCompact = true;
+                          c.updateOperation((o) => o.datumRefs[i] = null);
                         },
+                        hint: kind.hint,
                       ),
                     if (!op.ready &&
                         c
@@ -1608,46 +1627,7 @@ class _OperationPanelState extends State<OperationPanel> {
                             ),
                         ],
                       ),
-                    // каждый показанный чертёж — сворачиваемый список его
-                    // областей; область другого чертежа переводит операцию
-                    for (final (f, regions) in c.sketchRegions) ...[
-                      for (final (i, pic)
-                          in EditorController.picturesIn(regions).indexed)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: FilterChip(
-                            key: ValueKey('picture.${f.id}.$pic'),
-                            avatar: const BsIconView(BsIcons.picture, size: 16),
-                            showCheckmark: false,
-                            label: Text(
-                              EditorController.picturesIn(regions).length > 1
-                                  ? 'Картинка ${i + 1} целиком'
-                                  : 'Вся картинка',
-                            ),
-                            selected:
-                                f.id == op.sketchId &&
-                                op.profiles.contains(
-                                  EditorController.pictureRef(f.id, pic),
-                                ),
-                            onSelected: (_) => c.pickOperationRegion(
-                              f.id,
-                              EditorController.pictureRef(f.id, pic),
-                            ),
-                          ),
-                        ),
-                      RegionList(
-                        key: ValueKey('regions.${f.id}'),
-                        name: f.name,
-                        regions: regions,
-                        selected: f.id == op.sketchId
-                            ? c.regionIds(f.id, op.profiles)
-                            : const {},
-                        // у картинки областей сотни: список по желанию
-                        initiallyOpen:
-                            f.id == op.sketchId && regions.length <= 40,
-                        onTap: (id) => c.pickOperationRegion(f.id, id),
-                      ),
-                    ],
+                    AreaLists(c: c),
                     if (c.sketchRegions.isEmpty && op.faceProfiles.isEmpty)
                       Text(
                         'Нажмите «Контур» и коснитесь замкнутой области любого чертежа или плоской грани тела',
@@ -1814,8 +1794,10 @@ class _OperationPanelState extends State<OperationPanel> {
                           avatar: const BsIconView(BsIcons.pick, size: 16),
                           label: const Text('Вдоль…'),
                           selected: op.pickingDir || op.directionRef != null,
-                          onSelected: (_) =>
-                              c.updateOperation((o) => o.pickingDir = true),
+                          onSelected: (_) {
+                            c.opCompact = true;
+                            c.updateOperation((o) => o.pickingDir = true);
+                          },
                         ),
                         ActionChip(
                           avatar: const BsIconView(BsIcons.sweep, size: 16),
@@ -1878,9 +1860,12 @@ class _OperationPanelState extends State<OperationPanel> {
                             avatar: const BsIconView(BsIcons.pick, size: 16),
                             label: const Text('Грань…'),
                             selected: op.pickTarget == 'to',
-                            onSelected: (v) => c.updateOperation(
-                              (o) => o.pickTarget = v ? 'to' : 'profiles',
-                            ),
+                            onSelected: (v) {
+                              c.opCompact = v;
+                              c.updateOperation(
+                                (o) => o.pickTarget = v ? 'to' : 'profiles',
+                              );
+                            },
                           ),
                         ],
                       ),
@@ -2337,7 +2322,10 @@ class _OperationPanelState extends State<OperationPanel> {
           avatar: const BsIconView(BsIcons.pick, size: 16),
           label: const Text('Грань…'),
           selected: op.pickingPlane,
-          onSelected: (v) => c.updateOperation((o) => o.pickingPlane = v),
+          onSelected: (v) {
+            c.opCompact = v;
+            c.updateOperation((o) => o.pickingPlane = v);
+          },
         ),
       ],
     );
@@ -3046,9 +3034,16 @@ class _DatumSlotRow extends StatelessWidget {
 /// ось, путь, грани, тела… Активная подсвечена; касания в 3D (по
 /// чертежам и модели) идут в неё.
 class _PickTargets extends StatelessWidget {
-  const _PickTargets({required this.c, required this.op});
+  const _PickTargets({
+    required this.c,
+    required this.op,
+    this.strip = false,
+  });
   final EditorController c;
   final FeatureOp op;
+
+  /// Одна строка с прокруткой — в свёрнутом окне.
+  final bool strip;
 
   @override
   Widget build(BuildContext context) {
@@ -3096,7 +3091,31 @@ class _PickTargets extends StatelessWidget {
     }
     if (items.length < 2 && op.spec == null) return const SizedBox.shrink();
     if (items.isEmpty) return const SizedBox.shrink();
+    if (strip && items.length < 2) return const SizedBox.shrink();
     final p = GlassPalette.of(context);
+    final chips = [
+      for (final (key, label, icon, n, active, onTap) in items)
+        ChoiceChip(
+          key: ValueKey('pick-$key'),
+          avatar: BsIconView(icon, size: 16),
+          label: Text('$label · $n'),
+          selected: active,
+          onSelected: (_) {
+            // на телефоне окно сворачивается и открывает модель
+            c.opCompact = true;
+            onTap();
+          },
+        ),
+    ];
+    if (strip) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(spacing: 4, children: chips),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 6, bottom: 2),
       child: Column(
@@ -3107,20 +3126,7 @@ class _PickTargets extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: p.textMuted),
           ),
           const SizedBox(height: 4),
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: [
-              for (final (key, label, icon, n, active, onTap) in items)
-                ChoiceChip(
-                  key: ValueKey('pick-$key'),
-                  avatar: BsIconView(icon, size: 16),
-                  label: Text('$label · $n'),
-                  selected: active,
-                  onSelected: (_) => onTap(),
-                ),
-            ],
-          ),
+          Wrap(spacing: 4, runSpacing: 4, children: chips),
         ],
       ),
     );
@@ -3444,6 +3450,9 @@ class _SpecFields extends StatelessWidget {
               ),
             );
           }
+          if (f.kind == FieldKind.profiles) {
+            out.add(AreaLists(c: c, field: f));
+          }
           if (f.isList && list.isNotEmpty) {
             out.add(
               Align(
@@ -3594,35 +3603,255 @@ class RenderHitOnly extends RenderProxyBox {
   }
 }
 
+/// Окно операции, свёрнутое на время выбора (телефон): что выбирают
+/// касания, сколько выбрано, другие поля и области одной строкой.
+class _CompactPick extends StatelessWidget {
+  const _CompactPick({required this.c, required this.op});
+  final EditorController c;
+  final FeatureOp op;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = GlassScope.paletteOf(context);
+    final pick = c.opPick!;
+    final field = op.spec == null ? null : op.activePick;
+    final areas =
+        c.replacingRef == null &&
+        (op.spec == null
+            ? op.usesProfiles && op.pickTarget == 'profiles'
+            : field?.kind == FieldKind.profiles);
+    return GlassCard(
+      key: const ValueKey('op-compact'),
+      solid: true,
+      radius: Dims.sideRadius,
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${pick.label} · ${pick.value}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: p.text,
+                      ),
+                    ),
+                    Text(
+                      'Коснитесь: ${pick.hint}',
+                      // выбор уже есть — подсказка места не занимает
+                      maxLines: pick.empty ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: pick.empty
+                            ? SemanticColors.warning
+                            : p.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              GlassButton(
+                key: const ValueKey('op-expand'),
+                icon: StdIcons.expandLess,
+                label: 'Параметры',
+                tooltip: 'Показать окно операции целиком',
+                small: true,
+                onPressed: () => c.setOpCompact(false),
+              ),
+            ],
+          ),
+          _PickTargets(c: c, op: op, strip: true),
+          if (areas)
+            _AreaStrip(
+              key: ValueKey('areas.${identityHashCode(op)}.${field?.key}'),
+              c: c,
+              field: field,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Области чертежей одной строкой с прокруткой: выбранные видны на модели
+/// сразу, окно её не закрывает.
+class _AreaStrip extends StatefulWidget {
+  const _AreaStrip({super.key, required this.c, this.field});
+  final EditorController c;
+  final OpField? field;
+
+  @override
+  State<_AreaStrip> createState() => _AreaStripState();
+}
+
+class _AreaStripState extends State<_AreaStrip> {
+  // чертежи с выбранным — первыми; порядок не меняется под пальцем
+  late final Set<int> _first = {...?widget.c.operation?.areaSketches};
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final p = GlassScope.paletteOf(context);
+    final all = c.sketchRegions.where((s) => s.$2.isNotEmpty);
+    final cells = <Widget Function()>[];
+    for (final (f, regions) in [
+      ...all.where((s) => _first.contains(s.$1.id)),
+      ...all.where((s) => !_first.contains(s.$1.id)),
+    ]) {
+      final a = _Areas(c, f.id, regions, widget.field);
+      cells.add(
+        () => Text(
+          f.name,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: p.textMuted,
+          ),
+        ),
+      );
+      for (final (i, pic) in a.pictures.indexed) {
+        cells.add(() => a.pictureChip(i, pic));
+      }
+      for (final (i, r) in regions.indexed) {
+        cells.add(() => a.chip(i, r, short: true));
+      }
+    }
+    if (cells.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: SizedBox(
+        height: 40,
+        child: ListView.separated(
+          key: const ValueKey('area-strip'),
+          scrollDirection: Axis.horizontal,
+          itemCount: cells.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 6),
+          itemBuilder: (_, i) => Center(child: cells[i]()),
+        ),
+      ),
+    );
+  }
+}
+
+/// Области одного чертежа как кнопки выбора для операции.
+class _Areas {
+  _Areas(this.c, this.sketchId, this.regions, this.field)
+    : refs = field == null && c.operation?.sketchId != sketchId
+          ? const {}
+          : c.areaRefs(field) {
+    selected = c.regionIds(sketchId, refs);
+  }
+  final EditorController c;
+  final int sketchId;
+  final List<SkProfile> regions;
+  final OpField? field;
+  final Set<String> refs;
+  late final Set<String> selected;
+
+  Set<int> get pictures => EditorController.picturesIn(regions);
+
+  void toggle(String ref) => c.pickArea(sketchId, ref, field);
+
+  Widget pictureChip(int i, int pic) {
+    final ref = EditorController.pictureRef(sketchId, pic);
+    return FilterChip(
+      key: ValueKey('picture.$sketchId.$pic'),
+      avatar: const BsIconView(BsIcons.picture, size: 16),
+      showCheckmark: false,
+      label: Text(
+        pictures.length > 1 ? 'Картинка ${i + 1} целиком' : 'Вся картинка',
+      ),
+      selected: refs.contains(ref),
+      onSelected: (_) => toggle(ref),
+    );
+  }
+
+  Widget chip(int i, SkProfile r, {bool short = false}) => FilterChip(
+    key: ValueKey('area.${r.id}'),
+    label: Text(
+      '${short ? '' : 'Область '}${i + 1} · '
+      '${r.area.toStringAsFixed(r.area < 100 ? 1 : 0)} мм²',
+    ),
+    selected: selected.contains(r.id),
+    onSelected: (_) => toggle(r.id),
+  );
+}
+
+/// Списки областей чертежей для операции: все видимые чертежи и те, чьи
+/// области уже выбраны (даже скрытые). Область другого чертежа переводит
+/// операцию на него, если она работает с одним чертежом.
+class AreaLists extends StatelessWidget {
+  const AreaLists({super.key, required this.c, this.field});
+  final EditorController c;
+
+  /// Поле операции по таблице; null — контур выдавливания, вращения…
+  final OpField? field;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (f, regions) in c.sketchRegions)
+        ...() {
+          final a = _Areas(c, f.id, regions, field);
+          return [
+            for (final (i, pic) in a.pictures.indexed)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: a.pictureChip(i, pic),
+              ),
+            _RegionList(
+              key: ValueKey('regions.${f.id}'),
+              name: f.name,
+              areas: a,
+              // у картинки областей сотни: список по желанию
+              initiallyOpen:
+                  regions.length <= 40 &&
+                  (field == null
+                      ? f.id == c.operation?.sketchId
+                      : c.operation?.areaSketches.contains(f.id) == true),
+            ),
+          ];
+        }(),
+    ],
+  );
+}
+
 /// Сворачиваемый список областей одного чертежа в окне операции.
-class RegionList extends StatefulWidget {
-  const RegionList({
+class _RegionList extends StatefulWidget {
+  const _RegionList({
     super.key,
     required this.name,
-    required this.regions,
-    required this.selected,
-    required this.onTap,
+    required this.areas,
     this.initiallyOpen = false,
   });
   final String name;
-  final List<SkProfile> regions;
-  final Iterable<String> selected;
-  final void Function(String profile) onTap;
+  final _Areas areas;
   final bool initiallyOpen;
 
   @override
-  State<RegionList> createState() => _RegionListState();
+  State<_RegionList> createState() => _RegionListState();
 }
 
-class _RegionListState extends State<RegionList> {
+class _RegionListState extends State<_RegionList> {
   late bool _open = widget.initiallyOpen;
 
   @override
   Widget build(BuildContext context) {
     final p = GlassScope.paletteOf(context);
-    final sel = widget.regions
-        .where((r) => widget.selected.contains(r.id))
-        .length;
+    final a = widget.areas;
+    final sel = a.regions.where((r) => a.selected.contains(r.id)).length;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Container(
@@ -3667,9 +3896,9 @@ class _RegionListState extends State<RegionList> {
                       ),
                     ),
                     Text(
-                      widget.regions.isEmpty
+                      a.regions.isEmpty
                           ? 'нет областей'
-                          : '$sel из ${widget.regions.length}',
+                          : '$sel из ${a.regions.length}',
                       style: TextStyle(fontSize: 12, color: p.textMuted),
                     ),
                   ],
@@ -3680,7 +3909,7 @@ class _RegionListState extends State<RegionList> {
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
               alignment: Alignment.topCenter,
-              child: !_open || widget.regions.isEmpty
+              child: !_open || a.regions.isEmpty
                   ? const SizedBox(width: double.infinity)
                   : Padding(
                       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
@@ -3688,14 +3917,7 @@ class _RegionListState extends State<RegionList> {
                         spacing: 4,
                         runSpacing: 4,
                         children: [
-                          for (final (i, r) in widget.regions.indexed)
-                            FilterChip(
-                              label: Text(
-                                'Область ${i + 1} · ${r.area.toStringAsFixed(r.area < 100 ? 1 : 0)} мм²',
-                              ),
-                              selected: widget.selected.contains(r.id),
-                              onSelected: (_) => widget.onTap(r.id),
-                            ),
+                          for (final (i, r) in a.regions.indexed) a.chip(i, r),
                         ],
                       ),
                     ),

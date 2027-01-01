@@ -1619,6 +1619,7 @@ class ScenePainter extends CustomPainter {
       }
     }
     _paintFocusSheet(canvas, center, s, zb: zb, lines: true);
+    _paintTakenSketches(canvas, center, s, zb);
     for (final w in s.sketches) {
       final focused = w.featureId == focusSketch;
       // использованные операциями чертежи не прячем, а приглушаем: их
@@ -1870,6 +1871,54 @@ class ScenePainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..color = const Color(0xFF5B9BFF),
     );
+  }
+
+  /// Скрытые чертежи, чьи области выбраны в операции: в сцене их нет, линии
+  /// рисуются по кривым.
+  void _paintTakenSketches(
+    Canvas canvas,
+    Offset center,
+    Scene s,
+    _DepthBuffer? zb,
+  ) {
+    final shown = {for (final w in s.sketches) w.featureId};
+    final pts = <Offset>[], cons = <Offset>[];
+    for (final sk in sketchPoints) {
+      if (shown.contains(sk.sketchId)) continue;
+      for (final cv in sk.curves) {
+        final out = cv.construction ? cons : pts;
+        for (var i = 0; i + 1 < cv.pts.length; i++) {
+          final p = cv.pts[i], q = cv.pts[i + 1];
+          final a = camera.project(p[0], p[1], p[2], center);
+          final b = camera.project(q[0], q[1], q[2], center);
+          if (zb == null) {
+            out
+              ..add(Offset(a.$1, a.$2))
+              ..add(Offset(b.$1, b.$2));
+          } else {
+            zb.visibleParts(a, b, out);
+          }
+        }
+      }
+    }
+    if (pts.isNotEmpty) {
+      canvas.drawPoints(
+        ui.PointMode.lines,
+        pts,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.85)
+          ..strokeWidth = 1.5,
+      );
+    }
+    if (cons.isNotEmpty) {
+      canvas.drawPath(
+        dashedPairs(cons, 7, 5),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = Colors.white.withValues(alpha: 0.6)
+          ..strokeWidth = 1.2,
+      );
+    }
   }
 
   /// Точки чертежей: белые кружки (за телом не видны), выбранные — цветом
