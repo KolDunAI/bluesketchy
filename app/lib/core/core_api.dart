@@ -1096,7 +1096,7 @@ class BodyFlags {
 }
 
 /// Непрозрачность поддержек печати в 3D (в ядре та же: `kVeil`).
-const kSupportAlpha = 0.35;
+const kSupportAlpha = 0.45;
 
 /// bs_body_mesh — представления поверх памяти ядра (в FFI — asTypedList).
 class BodyMesh {

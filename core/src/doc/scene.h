@@ -15,7 +15,8 @@ namespace bs {
 struct BodyMesh {
   int64_t bodyId = 0;
   uint32_t flags = BS_BODY_VISIBLE;
-  uint32_t color = 0xB0B8C8FF;
+  static constexpr uint32_t kPlain = 0xB0B8C8FF, kSupport = 0x2FE08FFF;  // a body; a break-away support
+  uint32_t color = kPlain;
   std::vector<float> positions, normals;
   std::vector<uint32_t> indices;
   std::vector<int32_t> triFace;

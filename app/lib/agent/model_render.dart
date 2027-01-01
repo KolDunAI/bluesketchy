@@ -299,7 +299,7 @@ Future<(Uint8List, Map<String, Object?>)> renderModelPng(
       faceOf.add((bi, f));
       hot.add(bodyHot || (highlight.isNotEmpty && highlight.contains(scene.faceRef(bi, f))));
     }
-    final color = _bodyColors[order % _bodyColors.length];
+    final color = support ? b.colorRgba >> 8 : _bodyColors[order % _bodyColors.length];
     final paint = b.triColor;
     final P = b.positions, idx = b.indices, tf = b.triFace;
     for (var t = 0; t < b.nTriangles; t++) {

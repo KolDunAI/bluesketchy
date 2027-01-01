@@ -1026,8 +1026,8 @@ class Builder {
     else return fail(out, "Нависания: supports, bridges или none");
     c.barWidth = num(p, "bridge_width", 0.8);
     c.gap = num(p, "support_gap", 0.2);
-    c.angle = num(p, "overhang_angle", kPi / 4);
-    c.span = num(p, "bridge_span", 5);
+    c.angle = num(p, "overhang_angle", kPi / 3);
+    c.span = num(p, "bridge_span", 10);
     if (c.barWidth < 0.05) return fail(out, "Ширина перемычки слишком мала");
     if (c.gap < 0.01) return fail(out, "Зазор поддержки должен быть больше нуля, иначе она прирастёт");
     if (c.angle < 0.09 || c.angle > 1.5) return fail(out, "Угол нависания: от 5 до 85 градусов");
@@ -2092,9 +2092,11 @@ std::string faceInfoJson(const geom::FaceInfo& fi) {
 // The same shape and body id may be a support in one state and not in another:
 // a published mesh is never changed, only replaced by a copy.
 void markSupport(std::shared_ptr<const BodyMesh>& m, bool support) {
-  if (!m || ((m->flags & BS_BODY_SUPPORT) != 0) == support) return;
+  const uint32_t color = support ? BodyMesh::kSupport : BodyMesh::kPlain;
+  if (!m || (((m->flags & BS_BODY_SUPPORT) != 0) == support && m->color == color)) return;
   auto c = std::make_shared<BodyMesh>(*m);
-  c->flags ^= BS_BODY_SUPPORT;
+  c->flags = (c->flags & ~uint32_t(BS_BODY_SUPPORT)) | (support ? BS_BODY_SUPPORT : 0);
+  c->color = color;
   m = c;
 }
 
@@ -2217,6 +2219,8 @@ void Document::recompute() {
           in.keyText += "!" + std::to_string(in.solveStatus);
       }
       in.keyText += "|" + in.type + "|" + in.preStatus + "|" + in.p.dump();
+      // Supports are built differently since 0.37: results of older files do not count.
+      if (f.type == "shadow_cut") in.keyText += "|supports2";
       plan.push_back(std::move(in));
     }
   }
@@ -2813,7 +2817,7 @@ void Document::seedFromFile(std::unique_ptr<SeedFile> seed) {
     for (auto& m : seed->meshes) {
       // Files saved before 0.36 do not mark supports.
       const Feature* f = feature(bodyOwnerFeature(m.mesh->bodyId));
-      if (f && f->type == "shadow_cut") m.mesh->flags |= BS_BODY_SUPPORT;
+      if (f && f->type == "shadow_cut") m.mesh->flags |= BS_BODY_SUPPORT, m.mesh->color = BodyMesh::kSupport;
       sc->bodies.push_back(m.mesh);
     }
     baseScene_ = sc;
