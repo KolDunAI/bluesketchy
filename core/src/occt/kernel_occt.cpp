@@ -37,7 +37,9 @@
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
+#include <BRepGProp_Domain.hxx>
 #include <BRepGProp_Face.hxx>
+#include <BRepGProp_Vinert.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
@@ -124,6 +126,7 @@
 #include <set>
 #include <thread>
 #include <tuple>
+#include <unordered_map>
 #include <cstdio>
 #include <fstream>
 
@@ -2262,9 +2265,16 @@ class OcctKernel final : public Kernel {
     return m.Extent();
   }
 
+  // Asked face by face for the whole body: the list of its faces is kept.
+  ShapeP infoShape_;
+  TopTools_IndexedMapOfShape infoFaces_;
   bool faceInfo(const ShapeP& s, int idx, FaceInfo* out) override {
-    TopTools_IndexedMapOfShape m;
-    TopExp::MapShapes(S(s), TopAbs_FACE, m);
+    TopTools_IndexedMapOfShape& m = infoFaces_;
+    if (infoShape_ != s) {
+      m.Clear();
+      TopExp::MapShapes(S(s), TopAbs_FACE, m);
+      infoShape_ = s;
+    }
     if (idx < 0 || idx >= m.Extent()) return false;
     TopoDS_Face f = TopoDS::Face(m(idx + 1));
     BRepAdaptor_Surface su(f);
@@ -2753,6 +2763,15 @@ class OcctKernel final : public Kernel {
     TopExp::MapShapes(s, TopAbs_EDGE, edges);
     out->nFaces = faces.Extent();
     out->nEdges = edges.Extent();
+    // Unbounded adaptors: finding the bounds of a face walks all its edges, and
+    // a wall with a picture cut through it has thousands.
+    auto outward = [](const BRepAdaptor_Surface& sf, bool reversed, const gp_Pnt2d& uv) {
+      gp_Pnt p;
+      gp_Vec du, dv;
+      sf.D1(uv.X(), uv.Y(), p, du, dv);
+      gp_Vec v = du.Crossed(dv);
+      return reversed ? v.Reversed() : v;
+    };
     for (int fi = 1; fi <= faces.Extent(); ++fi) {
       TopoDS_Face f = TopoDS::Face(faces(fi));
       TopLoc_Location loc;
@@ -2769,12 +2788,10 @@ class OcctKernel final : public Kernel {
           nrm[i] = d;
         }
       } else if (tri->HasUVNodes()) {
-        BRepGProp_Face gf(f);  // orientation-aware
+        BRepAdaptor_Surface sf(f, false);
         for (int i = 1; i <= nn; ++i) {
           gp_Pnt2d uv = tri->UVNode(i);
-          gp_Pnt p;
-          gp_Vec v;
-          gf.Normal(uv.X(), uv.Y(), p, v);
+          gp_Vec v = outward(sf, rev, uv);
           if (v.Magnitude() > 1e-12) nrm[i] = gp_Dir(v);
         }
       } else {
@@ -2824,16 +2841,18 @@ class OcctKernel final : public Kernel {
     // follow the face triangulation (no gaps or z-fighting with the faces).
     TopTools_IndexedDataMapOfShapeListOfShape e2f;
     TopExp::MapShapesAndUniqueAncestors(s, TopAbs_EDGE, TopAbs_FACE, e2f);
-    auto faceNormal = [](const TopoDS_Edge& e, const TopoDS_Face& f, double t, gp_Dir* n) {
+    std::unordered_map<const void*, std::unique_ptr<BRepAdaptor_Surface>> surfaces;
+    auto faceNormal = [&](const TopoDS_Edge& e, const TopoDS_Face& f, double t, gp_Dir* n) {
       try {
         double f0, f1;
         Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(e, f, f0, f1);
         if (pc.IsNull()) return false;
         gp_Pnt2d uv = pc->Value(f0 + (f1 - f0) * t);
-        BRepGProp_Face gf(f);  // orientation-aware
-        gp_Pnt p;
-        gp_Vec v;
-        gf.Normal(uv.X(), uv.Y(), p, v);
+        const TopoDS_Face placed = TopoDS::Face(f.Oriented(TopAbs_FORWARD));
+        auto sf = surfaces.find(&*f.TShape());
+        if (sf == surfaces.end() || !sf->second->Face().IsSame(placed))
+          sf = surfaces.insert_or_assign(&*f.TShape(), std::make_unique<BRepAdaptor_Surface>(placed, false)).first;
+        gp_Vec v = outward(*sf->second, f.Orientation() == TopAbs_REVERSED, uv);
         if (v.Magnitude() < 1e-12) return false;
         *n = gp_Dir(v);
         return true;

@@ -406,7 +406,7 @@ static std::unique_ptr<Op> scBool(const TopoDS_Shape& a, const std::vector<TopoD
 static std::vector<overhang::Tri> scTris(const TopoDS_Shape& s) {
   std::vector<overhang::Tri> out;
   if (s.IsNull()) return out;
-  BRepMesh_IncrementalMesh(s, 0.05, false, 0.3, false);
+  BRepMesh_IncrementalMesh(s, 0.05, false, 0.3, true);
   for (TopExp_Explorer x(s, TopAbs_FACE); x.More(); x.Next()) {
     TopLoc_Location loc;
     Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(TopoDS::Face(x.Current()), loc);
@@ -457,6 +457,84 @@ static TopoDS_Shape scFin(const gp_Pnt& p, const gp_Pnt& q, const gp_Pnt& throug
   double x0, y0, z0, x1, y1, z1;
   bb.Get(x0, y0, z0, x1, y1, z1);
   return box(std::max(-deep, x0 - 0.5), std::min(deep, x1 + 0.5));
+}
+
+// solidVolume, the faces shared out between threads.
+static double scVolume(const TopoDS_Shape& s) {
+  if (s.IsNull() || !TopExp_Explorer(s, TopAbs_SOLID).More()) return -1;
+  std::vector<TopoDS_Shape> f;
+  for (TopExp_Explorer x(s, TopAbs_FACE); x.More(); x.Next())
+    if (x.Current().Orientation() == TopAbs_FORWARD || x.Current().Orientation() == TopAbs_REVERSED) f.push_back(x.Current());
+  const gp_Pnt from = BRep_Tool::Pnt(TopoDS::Vertex(TopExp_Explorer(s, TopAbs_VERTEX).Current()));
+  const size_t hands = f.size() < 200 ? 1 : std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+  if (hands < 2) return solidVolume(s);
+  std::vector<double> part(f.size(), 0);  // added up in order: the same sum every time
+  std::atomic<size_t> next{0};
+  std::atomic<bool> failed{false};
+  auto work = [&] {
+    for (size_t i; !failed && (i = next++) < f.size();) try {
+        // As BRepGProp does it for a whole solid: volumes between the faces and one point.
+        BRepGProp_Face face(TopoDS::Face(f[i]));
+        BRepGProp_Vinert v;
+        v.SetLocation(from);
+        if (face.NaturalRestriction()) {
+          v.Perform(face);
+        } else {
+          BRepGProp_Domain sides(TopoDS::Face(f[i]));
+          v.Perform(face, sides);
+        }
+        part[i] = v.Mass();
+      } catch (...) {
+        failed = true;
+      }
+  };
+  std::vector<std::thread> crew;
+  for (size_t i = 1; i < hands; ++i) crew.emplace_back(work);
+  work();
+  for (auto& t : crew) t.join();
+  if (failed) return solidVolume(s);
+  double v = 0;
+  for (double p : part) v += p;
+  return v;
+}
+
+// The last cuts, before anything is done about loose pieces and overhangs.
+struct ScMemo {
+  ShapeP body;
+  std::string key, tag;
+  ShapeP cut;
+  TopoDS_Shape gone;
+  double removed = 0, whole = 0;
+  ShapeP tied;  // loose pieces done as `ties` says
+  std::array<double, 3> ties{};
+  int bridged = 0, dropped = 0, loose = 0;
+};
+std::vector<ScMemo> scMemo_;  // the caller holds the kernel's mutex
+// Everything the cut depends on besides the body itself.
+static std::string scKey(const ShadowCutIn& in) {
+  std::string k;
+  auto add = [&](double v) { k.append(reinterpret_cast<const char*>(&v), sizeof v); };
+  for (int i = 0; i < 3; ++i)
+    for (double v : {in.plane.o[i], in.plane.x[i], in.plane.y[i], in.plane.n[i], in.light[i], in.keepLo[i], in.keepHi[i]}) add(v);
+  add(in.around);
+  TopTools_IndexedMapOfShape faces, edges;
+  TopExp::MapShapes(S(in.faces), TopAbs_FACE, faces);
+  TopExp::MapShapes(S(in.faces), TopAbs_EDGE, edges);
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    add(-1);
+    for (TopExp_Explorer e(faces(i), TopAbs_EDGE); e.More(); e.Next()) add(edges.FindIndex(e.Current()));
+  }
+  for (int i = 1; i <= edges.Extent(); ++i) {
+    BRepAdaptor_Curve c(TopoDS::Edge(edges(i)));
+    const double a = c.FirstParameter(), b = c.LastParameter();
+    add(c.GetType());
+    for (double t : {0.0, 0.23, 0.5, 0.81, 1.0}) {
+      const gp_Pnt p = c.Value(a + (b - a) * t);
+      add(p.X()), add(p.Y()), add(p.Z());
+    }
+  }
+  for (auto& [e, name] : O(in.faces).edgeTags) add(edges.FindIndex(e)), k += name, k += '\0';
+  return k;
 }
 
 bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) override {
@@ -519,91 +597,104 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
     double pad = 1 + 0.02 * std::max(rect[2] - rect[0], rect[3] - rect[1]);
     rect[0] -= pad, rect[1] -= pad, rect[2] += pad, rect[3] += pad;
 
-    TopoDS_Shape area = scRegion(S(in.faces), fr, in.around, rect);
-    std::vector<std::pair<TopoDS_Shape, std::string>> areaTags = O(in.faces).edgeTags;
-    // A traced photo has hundreds of curves. Their ruled walls take gigabytes in
-    // the boolean operations (Android kills the app), flat walls do not; the
-    // difference is below a print line. The time grows with the square of the
-    // number of walls, so a very busy drawing gets somewhat longer sides.
-    if (scCurved(area) > 64) {
-      TopoDS_Shape flat;
-      std::vector<std::pair<TopoDS_Shape, std::string>> t;
-      for (double tol : {0.03, 0.06, 0.12}) {
-        t.clear();
-        flat = scFacet(area, fr, tol / s1, areaTags, &t);
-        TopTools_IndexedMapOfShape sides;
-        TopExp::MapShapes(flat, TopAbs_EDGE, sides);
-        if (sides.Extent() <= 2000) break;
+    // The cut itself takes most of the time and is asked for again and again: by
+    // the preview, by the operation, after a change of the supports.
+    std::string key = scKey(in);
+    ScMemo* memo = nullptr;
+    for (auto& m : scMemo_)
+      if (m.body == in.body && m.key == key) memo = &m;
+    if (!memo) {
+      ScMemo fresh;
+      fresh.body = in.body, fresh.key = std::move(key), fresh.tag = in.tag;
+      ShapeP& cut = fresh.cut;
+      TopoDS_Shape& gone = fresh.gone;
+      TopoDS_Shape area = scRegion(S(in.faces), fr, in.around, rect);
+      std::vector<std::pair<TopoDS_Shape, std::string>> areaTags = O(in.faces).edgeTags;
+      // A traced photo has hundreds of curves. Their ruled walls take gigabytes in
+      // the boolean operations (Android kills the app), flat walls do not; the
+      // difference is below a print line. The time grows with the square of the
+      // number of walls, so a very busy drawing gets somewhat longer sides.
+      if (scCurved(area) > 64) {
+        TopoDS_Shape flat;
+        std::vector<std::pair<TopoDS_Shape, std::string>> t;
+        for (double tol : {0.03, 0.06, 0.12}) {
+          t.clear();
+          flat = scFacet(area, fr, tol / s1, areaTags, &t);
+          TopTools_IndexedMapOfShape sides;
+          TopExp::MapShapes(flat, TopAbs_EDGE, sides);
+          if (sides.Extent() <= 2000) break;
+        }
+        area = flat, areaTags.swap(t);
       }
-      area = flat, areaTags.swap(t);
-    }
-    double R = 0;
-    for (TopExp_Explorer x(area, TopAbs_VERTEX); x.More(); x.Next())
-      R = std::max(R, L.Distance(BRep_Tool::Pnt(TopoDS::Vertex(x.Current()))));
-    // Nothing of the body is closer to the light than D: the cone starts there.
-    double s0 = std::clamp(0.9 * D / R, 1e-4, 0.5 * s1);
-    std::vector<std::pair<TopoDS_Shape, std::string>> coneNames;
-    TopoDS_Shape cone = scCone(area, L, s0, s1, areaTags, in.tag + ".s:", &coneNames);
+      double R = 0;
+      for (TopExp_Explorer x(area, TopAbs_VERTEX); x.More(); x.Next())
+        R = std::max(R, L.Distance(BRep_Tool::Pnt(TopoDS::Vertex(x.Current()))));
+      // Nothing of the body is closer to the light than D: the cone starts there.
+      double s0 = std::clamp(0.9 * D / R, 1e-4, 0.5 * s1);
+      std::vector<std::pair<TopoDS_Shape, std::string>> coneNames;
+      TopoDS_Shape cone = scCone(area, L, s0, s1, areaTags, in.tag + ".s:", &coneNames);
 
-    const TopoDS_Shape zoneBox = zone ? scBox(lo, hi) : TopoDS_Shape();
-    ShapeP cut;
-    TopoDS_Shape gone;
-    // One intersection of body, cone, cutting zone and bars gives both the rest
-    // and the waste. The bars stay where the cone would empty the body.
-    auto carve = [&](const std::vector<TopoDS_Shape>& bars) {
-      BOPAlgo_CellsBuilder cb;
-      TopTools_ListOfShape args, none, onlyBody, onlyCone, both, zoneList, barList;
-      args.Append(body);
-      args.Append(cone);
-      onlyBody.Append(body);
-      onlyCone.Append(cone);
-      both.Append(body);
-      both.Append(cone);
-      if (zone) args.Append(zoneBox), zoneList.Append(zoneBox);
-      for (auto& b : bars) args.Append(b), barList.Append(b);
-      cb.SetArguments(args);
-      cb.SetRunParallel(true);
-      cb.Perform();
-      if (cb.HasErrors()) return false;
-      cb.AddToResult(onlyBody, onlyCone, 1);
-      if (zone) cb.AddToResult(both, zoneList, 1);
-      for (auto& b : bars) {
-        TopTools_ListOfShape in3 = both;
-        in3.Append(b);
-        cb.AddToResult(in3, none, 1);
-      }
-      cb.RemoveInternalBoundaries();
-      NameMap nm(cb.Shape());
-      nm.carry(in.body, cb);
-      auto carry = [&](const TopoDS_Shape& f, const std::string& name) {
-        const TopTools_ListOfShape& mods = cb.Modified(f);
-        for (TopTools_ListIteratorOfListOfShape it(mods); it.More(); it.Next()) nm.set(it.Value(), name);
-        if (mods.IsEmpty()) nm.set(f, name);
+      const TopoDS_Shape zoneBox = zone ? scBox(lo, hi) : TopoDS_Shape();
+      // One intersection of body, cone and cutting zone gives both the rest and the waste.
+      auto carve = [&] {
+        BOPAlgo_CellsBuilder cb;
+        TopTools_ListOfShape args, onlyBody, onlyCone, both, zoneList, none;
+        args.Append(body);
+        args.Append(cone);
+        onlyBody.Append(body);
+        onlyCone.Append(cone);
+        both.Append(body);
+        both.Append(cone);
+        if (zone) args.Append(zoneBox), zoneList.Append(zoneBox);
+        cb.SetArguments(args);
+        cb.SetRunParallel(true);
+        cb.Perform();
+        if (cb.HasErrors()) return false;
+        cb.AddToResult(onlyBody, onlyCone, 1);
+        if (zone) cb.AddToResult(both, zoneList, 1);
+        cb.RemoveInternalBoundaries();
+        NameMap nm(cb.Shape());
+        nm.carry(in.body, cb);
+        auto carry = [&](const TopoDS_Shape& f, const std::string& name) {
+          const TopTools_ListOfShape& mods = cb.Modified(f);
+          for (TopTools_ListIteratorOfListOfShape it(mods); it.More(); it.Next()) nm.set(it.Value(), name);
+          if (mods.IsEmpty()) nm.set(f, name);
+        };
+        for (auto& [f, name] : coneNames) carry(f, name);
+        cut = make(cb.Shape(), nm.done(in.tag + ".keep"));
+        cb.RemoveAllFromResult();
+        if (zone) both.Append(zoneBox);
+        cb.AddToResult(both, none, 2);
+        cb.RemoveInternalBoundaries();
+        gone = scCompound(scSolids(cb.Shape()));
+        return true;
       };
-      for (auto& [f, name] : coneNames) carry(f, name);
-      for (auto& b : bars)
-        for (TopExp_Explorer f(b, TopAbs_FACE); f.More(); f.Next()) carry(f.Current(), in.tag + ".bar");
-      cut = make(cb.Shape(), nm.done(in.tag + ".keep"));
-      cb.RemoveAllFromResult();
-      if (zone) both.Append(zoneBox);
-      cb.AddToResult(both, barList, 2);
-      cb.RemoveInternalBoundaries();
-      gone = scCompound(scSolids(cb.Shape()));
-      return true;
-    };
-    if (!carve({})) return *err = "Вырез не построен: упростите область тени", false;
-    const double vBody = solidVolume(body), vGone = std::max(0.0, solidVolume(gone));
-    out->removed = vGone;
-    if (vGone < 1e-6) {
+      if (!carve()) return *err = "Вырез не построен: упростите область тени", false;
+      const double vBody = scVolume(body), vGone = std::max(0.0, scVolume(gone));
+      fresh.removed = vGone, fresh.whole = vBody;
+      if (vGone >= 1e-6 && std::abs(std::max(0.0, scVolume(S(cut))) + vGone - vBody) > 1e-3 + 1e-4 * vBody)
+        return *err = "Вырез не построен точно: сдвиньте источник света или упростите область тени", false;
+      if (scMemo_.size() >= 2) scMemo_.erase(scMemo_.begin());
+      scMemo_.push_back(std::move(fresh));
+      memo = &scMemo_.back();
+    }
+    if (memo->tag != in.tag) {  // a preview of a new operation has no number yet
+      auto names = O(memo->cut).faceNames;
+      for (auto& n : names)
+        if (n.rfind(memo->tag + ".", 0) == 0) n = in.tag + n.substr(memo->tag.size());
+      memo->cut = make(S(memo->cut), std::move(names));
+      memo->tag = in.tag;
+      memo->tied = nullptr;
+    }
+    ShapeP cut = memo->cut;
+    const TopoDS_Shape gone = memo->gone;
+    const double vBody = memo->whole;
+    out->removed = memo->removed;
+    if (memo->removed < 1e-6) {
       out->body = in.body;
       out->nothing = true;
       return true;
     }
-    auto exact = [&] {
-      return std::abs(std::max(0.0, solidVolume(S(cut))) + std::max(0.0, solidVolume(gone)) - vBody) <= 1e-3 + 1e-4 * vBody;
-    };
-    if (!exact())
-      return *err = "Вырез не построен точно: сдвиньте источник света или упростите область тени", false;
     if (in.wasteOnly) {
       out->body = make(gone, nameFaces(gone, [&](const TopoDS_Shape&) { return in.tag; }));
       return true;
@@ -611,10 +702,8 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
     if (scSolids(S(cut)).empty()) return *err = "Вырез удалил бы всё тело: проверьте область тени и нетронутые зоны", false;
 
     // Adds bars to the cut body where it was emptied. Returns how much was added.
-    std::vector<TopoDS_Shape> placedBars;
     auto addBars = [&](const std::vector<TopoDS_Shape>& bars) {
       if (bars.empty()) return;
-      placedBars.insert(placedBars.end(), bars.begin(), bars.end());
       // Inside the body a bar is either in the cut body already or in the emptied
       // space, so it is enough to trim it by the body, which has far fewer faces.
       auto st = scBool<BRepAlgoAPI_Common>(body, bars);
@@ -626,131 +715,138 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
       nm.carry(cut, *fu);
       nm.carry(sp, *fu);
       ShapeP next = unifyNamed(fu->Shape(), nm, in.tag + ".bar");
-      double was = solidVolume(S(cut)), now = solidVolume(S(next)), add = solidVolume(S(sp));
+      double was = scVolume(S(cut)), now = scVolume(S(next)), add = scVolume(S(sp));
       if (now < was - 1e-3 || now > was + add + 1e-3 + 1e-4 * vBody) throw Standard_Failure("перемычки не построены");
       cut = next;
-      if (in.hang != ShadowCutIn::Ignore) gone = scBool<BRepAlgoAPI_Cut>(gone, bars)->Shape();
     };
 
     // ---- pieces that would fall out
-    const size_t whole = scSolids(body).size();
-    auto keepOnly = [&](const std::vector<TopoDS_Shape>& keep) {
-      TopoDS_Shape c = scCompound(keep);
-      TopTools_IndexedMapOfShape was;
-      TopExp::MapShapes(S(cut), TopAbs_FACE, was);
-      const auto names = O(cut).faceNames;
-      cut = make(c, nameFaces(c, [&](const TopoDS_Shape& f) {
-        int i = was.FindIndex(f);
-        return i > 0 ? NameMap::baseName(names[i - 1]) : in.tag;
-      }));
-    };
-    auto solids = scSolids(S(cut));
-    if (solids.size() > whole && in.loose != ShadowCutIn::Keep) {
-      std::vector<std::pair<double, size_t>> order;
-      for (size_t i = 0; i < solids.size(); ++i) order.push_back({-solidVolume(solids[i]), i});
-      std::sort(order.begin(), order.end());
-      std::vector<TopoDS_Shape> mains, loose;
-      for (size_t i = 0; i < order.size(); ++i) {
-        const TopoDS_Shape& s = solids[order[i].second];
-        if (i < whole) mains.push_back(s);
-        // Crumbs thinner than a print line are dropped in any mode.
-        else if (in.loose == ShadowCutIn::Bridge && -order[i].first >= in.crumb) loose.push_back(s);
-        else ++out->dropped;
-      }
-      if (out->dropped) {
-        std::vector<TopoDS_Shape> keep = mains;
-        keep.insert(keep.end(), loose.begin(), loose.end());
-        keepOnly(keep);
-      }
-      if (!loose.empty()) {
-        // Nearest first, like growing a tree: every piece is tied to whatever is
-        // already held, so the bars stay short.
-        auto points = [](const TopoDS_Shape& s, size_t cap) {
-          std::vector<gp_Pnt> p;
-          TopTools_IndexedMapOfShape ed;
-          TopExp::MapShapes(s, TopAbs_EDGE, ed);
-          for (int i = 1; i <= ed.Extent(); ++i) {
-            if (BRep_Tool::Degenerated(TopoDS::Edge(ed(i)))) continue;
-            BRepAdaptor_Curve c(TopoDS::Edge(ed(i)));
-            double a = c.FirstParameter(), b = c.LastParameter();
-            int n = std::clamp((int)(c.Value(a).Distance(c.Value(b)) / 1.0), 1, 200);
-            for (int k = 0; k <= n; ++k) p.push_back(c.Value(a + (b - a) * k / n));
-          }
-          if (p.size() > cap) {
-            std::vector<gp_Pnt> q;
-            for (size_t i = 0; i < cap; ++i) q.push_back(p[i * p.size() / cap]);
-            p.swap(q);
-          }
-          return p;
-        };
-        struct Item {
-          std::vector<gp_Pnt> pts;
-          double best = 1e300;
-          gp_Pnt a, b;
-          bool done = false;
-        };
-        std::vector<Item> items(loose.size());
-        std::vector<gp_Pnt> held;
-        for (auto& m : mains) {
-          auto p = points(m, 6000);
-          held.insert(held.end(), p.begin(), p.end());
+    const std::array<double, 3> ties{double(in.loose), in.barWidth, in.crumb};
+    if (memo->tied && memo->ties == ties) {
+      cut = memo->tied;
+      out->bridged = memo->bridged, out->dropped = memo->dropped, out->loose = memo->loose;
+    } else {
+      const size_t whole = scSolids(body).size();
+      auto keepOnly = [&](const std::vector<TopoDS_Shape>& keep) {
+        TopoDS_Shape c = scCompound(keep);
+        TopTools_IndexedMapOfShape was;
+        TopExp::MapShapes(S(cut), TopAbs_FACE, was);
+        const auto names = O(cut).faceNames;
+        cut = make(c, nameFaces(c, [&](const TopoDS_Shape& f) {
+          int i = was.FindIndex(f);
+          return i > 0 ? NameMap::baseName(names[i - 1]) : in.tag;
+        }));
+      };
+      auto solids = scSolids(S(cut));
+      if (solids.size() > whole && in.loose != ShadowCutIn::Keep) {
+        std::vector<std::pair<double, size_t>> order;
+        for (size_t i = 0; i < solids.size(); ++i) order.push_back({-solidVolume(solids[i]), i});
+        std::sort(order.begin(), order.end());
+        std::vector<TopoDS_Shape> mains, loose;
+        for (size_t i = 0; i < order.size(); ++i) {
+          const TopoDS_Shape& s = solids[order[i].second];
+          if (i < whole) mains.push_back(s);
+          // Crumbs thinner than a print line are dropped in any mode.
+          else if (in.loose == ShadowCutIn::Bridge && -order[i].first >= in.crumb) loose.push_back(s);
+          else ++out->dropped;
         }
-        auto update = [](Item& it, const std::vector<gp_Pnt>& to) {
-          for (auto& p : it.pts)
-            for (auto& q : to) {
-              double d = p.SquareDistance(q);
-              if (d < it.best) it.best = d, it.a = p, it.b = q;
+        if (out->dropped) {
+          std::vector<TopoDS_Shape> keep = mains;
+          keep.insert(keep.end(), loose.begin(), loose.end());
+          keepOnly(keep);
+        }
+        if (!loose.empty()) {
+          // Nearest first, like growing a tree: every piece is tied to whatever is
+          // already held, so the bars stay short.
+          auto points = [](const TopoDS_Shape& s, size_t cap) {
+            std::vector<gp_Pnt> p;
+            TopTools_IndexedMapOfShape ed;
+            TopExp::MapShapes(s, TopAbs_EDGE, ed);
+            for (int i = 1; i <= ed.Extent(); ++i) {
+              if (BRep_Tool::Degenerated(TopoDS::Edge(ed(i)))) continue;
+              BRepAdaptor_Curve c(TopoDS::Edge(ed(i)));
+              double a = c.FirstParameter(), b = c.LastParameter();
+              int n = std::clamp((int)(c.Value(a).Distance(c.Value(b)) / 1.0), 1, 200);
+              for (int k = 0; k <= n; ++k) p.push_back(c.Value(a + (b - a) * k / n));
             }
-        };
-        // A point well inside a piece, close to `to`: middles between points of its
-        // edges, as deep as the bar is thick or the deepest there is.
-        auto inside = [&](const TopoDS_Shape& s, const std::vector<gp_Pnt>& p, const gp_Pnt& to, gp_Pnt* at) {
-          struct Cand {
-            double cost;
-            gp_Pnt p;
+            if (p.size() > cap) {
+              std::vector<gp_Pnt> q;
+              for (size_t i = 0; i < cap; ++i) q.push_back(p[i * p.size() / cap]);
+              p.swap(q);
+            }
+            return p;
           };
-          std::vector<Cand> cs;
-          const size_t step = std::max<size_t>(1, p.size() / 40);
-          for (size_t i = 0; i < p.size(); i += step)
-            for (size_t j = i + step; j < p.size(); j += step) {
-              gp_Pnt m((p[i].XYZ() + p[j].XYZ()) / 2);
-              double d = 1e300;
-              for (auto& q : p) d = std::min(d, m.SquareDistance(q));
-              d = std::min(std::sqrt(d), 0.6 * in.barWidth);
-              if (d > 0.05 * in.barWidth) cs.push_back({m.Distance(to) - 20 * d, m});
-            }
-          std::sort(cs.begin(), cs.end(), [](const Cand& x, const Cand& y) { return x.cost < y.cost; });
-          BRepClass3d_SolidClassifier in3(s);
-          for (size_t i = 0; i < cs.size() && i < 120; ++i) {
-            in3.Perform(cs[i].p, 1e-4);
-            if (in3.State() == TopAbs_IN) return *at = cs[i].p, true;
+          struct Item {
+            std::vector<gp_Pnt> pts;
+            double best = 1e300;
+            gp_Pnt a, b;
+            bool done = false;
+          };
+          std::vector<Item> items(loose.size());
+          std::vector<gp_Pnt> held;
+          for (auto& m : mains) {
+            auto p = points(m, 6000);
+            held.insert(held.end(), p.begin(), p.end());
           }
-          return false;
-        };
-        for (size_t i = 0; i < items.size(); ++i) items[i].pts = points(loose[i], 150), update(items[i], held);
-        std::vector<TopoDS_Shape> bars;
-        for (size_t n = 0; n < items.size(); ++n) {
-          Item* pick = nullptr;
-          for (auto& it : items)
-            if (!it.done && (!pick || it.best < pick->best)) pick = &it;
-          // The bar ends inside the piece, not past it: near the height of the
-          // light even a short stub draws a long line in the shadow.
-          gp_Pnt end = pick->a;
-          double ext = 0.3 * in.barWidth;
-          if (inside(loose[pick - items.data()], pick->pts, pick->b, &end)) ext = 0;
-          TopoDS_Shape bar = scFin(end, pick->b, L, in.barWidth, 0.5 * L.Distance(end), ext, body);
-          if (!bar.IsNull()) bars.push_back(bar);
-          pick->done = true;
-          for (auto& it : items)
-            if (!it.done) update(it, pick->pts);
+          auto update = [](Item& it, const std::vector<gp_Pnt>& to) {
+            for (auto& p : it.pts)
+              for (auto& q : to) {
+                double d = p.SquareDistance(q);
+                if (d < it.best) it.best = d, it.a = p, it.b = q;
+              }
+          };
+          // A point well inside a piece, close to `to`: middles between points of its
+          // edges, as deep as the bar is thick or the deepest there is.
+          auto inside = [&](const TopoDS_Shape& s, const std::vector<gp_Pnt>& p, const gp_Pnt& to, gp_Pnt* at) {
+            struct Cand {
+              double cost;
+              gp_Pnt p;
+            };
+            std::vector<Cand> cs;
+            const size_t step = std::max<size_t>(1, p.size() / 40);
+            for (size_t i = 0; i < p.size(); i += step)
+              for (size_t j = i + step; j < p.size(); j += step) {
+                gp_Pnt m((p[i].XYZ() + p[j].XYZ()) / 2);
+                double d = 1e300;
+                for (auto& q : p) d = std::min(d, m.SquareDistance(q));
+                d = std::min(std::sqrt(d), 0.6 * in.barWidth);
+                if (d > 0.05 * in.barWidth) cs.push_back({m.Distance(to) - 20 * d, m});
+              }
+            std::sort(cs.begin(), cs.end(), [](const Cand& x, const Cand& y) { return x.cost < y.cost; });
+            BRepClass3d_SolidClassifier in3(s);
+            for (size_t i = 0; i < cs.size() && i < 120; ++i) {
+              in3.Perform(cs[i].p, 1e-4);
+              if (in3.State() == TopAbs_IN) return *at = cs[i].p, true;
+            }
+            return false;
+          };
+          for (size_t i = 0; i < items.size(); ++i) items[i].pts = points(loose[i], 150), update(items[i], held);
+          std::vector<TopoDS_Shape> bars;
+          for (size_t n = 0; n < items.size(); ++n) {
+            Item* pick = nullptr;
+            for (auto& it : items)
+              if (!it.done && (!pick || it.best < pick->best)) pick = &it;
+            // The bar ends inside the piece, not past it: near the height of the
+            // light even a short stub draws a long line in the shadow.
+            gp_Pnt end = pick->a;
+            double ext = 0.3 * in.barWidth;
+            if (inside(loose[pick - items.data()], pick->pts, pick->b, &end)) ext = 0;
+            TopoDS_Shape bar = scFin(end, pick->b, L, in.barWidth, 0.5 * L.Distance(end), ext, body);
+            if (!bar.IsNull()) bars.push_back(bar);
+            pick->done = true;
+            for (auto& it : items)
+              if (!it.done) update(it, pick->pts);
+          }
+          addBars(bars);
         }
-        addBars(bars);
+        size_t left = scSolids(S(cut)).size();
+        out->loose = left > whole ? (int)(left - whole) : 0;
+        out->bridged = std::max(0, (int)loose.size() - out->loose);
+      } else if (solids.size() > whole) {
+        out->loose = (int)(solids.size() - whole);
       }
-      size_t left = scSolids(S(cut)).size();
-      out->loose = left > whole ? (int)(left - whole) : 0;
-      out->bridged = std::max(0, (int)loose.size() - out->loose);
-    } else if (solids.size() > whole) {
-      out->loose = (int)(solids.size() - whole);
+      memo->tied = cut, memo->ties = ties;
+      memo->bridged = out->bridged, memo->dropped = out->dropped, memo->loose = out->loose;
     }
 
     // ---- overhangs
@@ -759,12 +855,40 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
       overhang::Options opt;
       opt.angle = in.angle;
       opt.span = in.span;
-      auto look = [&] { return overhang::find(scTris(S(cut)), scTris(gone), ax, opt); };
+      std::unique_ptr<overhang::Probe> mat;
+      auto look = [&] {
+        mat = std::make_unique<overhang::Probe>(scTris(S(cut)), ax);
+        return overhang::find(*mat, overhang::Probe(scTris(gone), ax), opt);
+      };
       auto spots = look();
       out->hanging = (int)spots.size();
       auto world = [&](double a, double b, double c) {
         auto p = ax.from({a, b, c});
         return gp_Pnt(p[0], p[1], p[2]);
+      };
+      // A plate of a support, and a tie between two of them.
+      auto plate = [&](const overhang::Plate& p, double thick) {
+        auto wire = [&](const std::vector<std::array<double, 2>>& ring) {
+          BRepBuilderAPI_MakePolygon mp;
+          for (auto& q : ring)
+            mp.Add(world(p.o[0] + q[0] * p.d[0] + thick / 2 * p.d[1], p.o[1] + q[0] * p.d[1] - thick / 2 * p.d[0], q[1]));
+          mp.Close();
+          return mp.Wire();
+        };
+        const gp_Vec n(world(0, 0, 0), world(-p.d[1], p.d[0], 0));
+        std::vector<TopoDS_Wire> holes;
+        for (auto& h : p.holes) holes.push_back(wire(h));
+        const gp_Pln pln(world(p.o[0] + thick / 2 * p.d[1], p.o[1] - thick / 2 * p.d[0], 0), gp_Dir(n));
+        TopoDS_Shape s = BRepPrimAPI_MakePrism(scFace(pln, wire(p.ring), holes), n * thick).Shape();
+        TopoDS_Solid so = TopoDS::Solid(s);
+        BRepLib::OrientClosedSolid(so);
+        return TopoDS_Shape(so);
+      };
+      auto tie = [&](const overhang::Bar& b) {
+        const double l = std::hypot(b.q[0] - b.p[0], b.q[1] - b.p[1]), x = (b.q[0] - b.p[0]) / l, y = (b.q[1] - b.p[1]) / l;
+        const gp_Vec up(world(0, 0, 0), world(0, 0, 1)), along(world(0, 0, 0), world(x, y, 0));
+        return BRepPrimAPI_MakeBox(gp_Ax2(world(b.p[0] + y * b.width / 2, b.p[1] - x * b.width / 2, b.lo), gp_Dir(up), gp_Dir(along)),
+                                   l, b.width, b.hi - b.lo).Shape();
       };
       if (in.hang == ShadowCutIn::Bars && !spots.empty()) {
         // Upright bars under the overhang, turned edge-on to the light, not
@@ -773,7 +897,8 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
         std::vector<std::array<double, 4>> placed;
         for (int round = 0; round < 3 && !spots.empty(); ++round) {
           std::vector<std::array<double, 4>> want;
-          for (auto& s : spots) want.insert(want.end(), s.pts.begin(), s.pts.end());
+          for (auto& s : spots)
+            for (auto& p : s.pts) want.push_back({p.a, p.b, p.cutFloor, p.top});
           std::sort(want.begin(), want.end(), [](auto& x, auto& y) { return std::tie(x[3], x[0], x[1]) < std::tie(y[3], y[0], y[1]); });
           std::vector<TopoDS_Shape> bars;
           const double step = (round ? 0.3 : 0.8) * in.span;
@@ -793,119 +918,40 @@ bool shadowCut(const ShadowCutIn& in, ShadowCutOut* out, std::string* err) overr
         }
         out->hanging = (int)spots.size();
       } else if (in.hang == ShadowCutIn::Supports && !spots.empty()) {
-        // The support is the emptied space under the overhang, pulled back by the
-        // gap: up and down from the surfaces, and sideways from the walls.
-        const double g = in.gap;
-        struct Cell {
-          double lo[3], hi[3];
-        };
-        auto boxOf = [&](const Cell& c, double grow) {
-          gp_Vec up(world(0, 0, 0), world(0, 0, 1)), x(world(0, 0, 0), world(1, 0, 0));
-          return BRepPrimAPI_MakeBox(gp_Ax2(world(c.lo[0] - grow, c.lo[1] - grow, c.lo[2] - grow), gp_Dir(up), gp_Dir(x)),
-                                     c.hi[0] - c.lo[0] + 2 * grow, c.hi[1] - c.lo[1] + 2 * grow,
-                                     c.hi[2] - c.lo[2] + 2 * grow).Shape();
-        };
-        auto faces = [](const TopoDS_Shape& s) {
-          TopTools_IndexedMapOfShape m;
-          TopExp::MapShapes(s, TopAbs_FACE, m);
-          return m.Extent();
-        };
-        // The emptied space in a cell. Meeting its own shifted copies takes it
-        // milliseconds a face, so a busy cell is halved and the halves are
-        // worked on side by side.
-        struct Job {
-          Cell c;
-          TopoDS_Shape piece;
-          std::vector<TopoDS_Shape> got;
-        };
-        std::function<void(const Cell&, const std::vector<TopoDS_Shape>&, std::vector<Job>&)> split =
-            [&](const Cell& c, const std::vector<TopoDS_Shape>& from, std::vector<Job>& to) {
-              TopoDS_Shape big = boxOf(c, 2 * g + 0.2);
-              Bnd_Box bbx;
-              BRepBndLib::Add(big, bbx);
-              std::vector<TopoDS_Shape> nearby;
-              for (auto& s : from) {
-                Bnd_Box b;
-                BRepBndLib::Add(s, b);
-                if (!b.IsOut(bbx)) nearby.push_back(s);
+        // Plates are planned on the triangles (overhang.h); only the plates of
+        // one support are joined here, never with the body.
+        overhang::CombOptions co;
+        co.gap = in.gap;
+        const auto at = ax.to({in.light[0], in.light[1], in.light[2]});
+        std::vector<std::vector<TopoDS_Shape>> done(spots.size());
+        std::atomic<size_t> next{0};
+        std::atomic<bool> failed{false};
+        auto work = [&] {
+          for (size_t i; !failed && (i = next++) < spots.size();) try {
+              const auto cb = overhang::comb(spots[i], *mat, at[0], at[1], co);
+              std::vector<TopoDS_Shape> parts;
+              for (auto& p : cb.plates) parts.push_back(plate(p, co.thick));
+              for (auto& b : cb.bars) parts.push_back(tie(b));
+              if (parts.size() > 1) {
+                std::vector<TopoDS_Shape> rest(parts.begin() + 1, parts.end());
+                parts = scSolids(unify(scBool<BRepAlgoAPI_Fuse>(parts[0], rest, false)->Shape()));
               }
-              if (nearby.empty()) return;
-              auto local = scSolids(scBool<BRepAlgoAPI_Common>(big, nearby)->Shape());
-              int n = 0, k = 0;
-              for (auto& s : local) n += faces(s);
-              for (int q = 1; q < 3; ++q)
-                if (c.hi[q] - c.lo[q] > c.hi[k] - c.lo[k]) k = q;
-              if (n > 60 && c.hi[k] - c.lo[k] > std::max(4.0, 10 * g)) {
-                Cell a = c, b = c;
-                a.hi[k] = b.lo[k] = (c.lo[k] + c.hi[k]) / 2;
-                split(a, local, to);
-                split(b, local, to);
-                return;
-              }
-              // A copy of its own: nothing is shared between the threads.
-              for (auto& piece : local) to.push_back({c, BRepBuilderAPI_Copy(piece).Shape(), {}});
-            };
-        auto pull = [&](Job& job) {
-          GProp_GProps gp;
-          BRepGProp::VolumeProperties(job.piece, gp);
-          gp_Vec up(world(0, 0, 0), world(0, 0, 1)), side = up.Crossed(gp_Vec(L, gp.CentreOfMass()));
-          if (side.Magnitude() < 1e-6) side = gp_Vec(world(0, 0, 0), world(1, 0, 0));
-          side.Normalize();
-          TopoDS_Shape e = boxOf(job.c, 0);
-          for (gp_Vec v : {up * g, up * -g, side * g, side * -g}) {
-            gp_Trsf t;
-            t.SetTranslation(v);
-            e = scBool<BRepAlgoAPI_Common>(e, {job.piece.Moved(TopLoc_Location(t))}, false)->Shape();
-            if (scSolids(e).empty()) return;
-          }
-          job.got = scSolids(e);
+              for (auto& p : parts)
+                if (solidVolume(p) >= in.crumb) done[i].push_back(p);
+            } catch (...) {
+              failed = true;
+            }
         };
+        std::vector<std::thread> crew;
+        const size_t hands = std::min<size_t>(spots.size(), std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
+        for (size_t i = 1; i < hands; ++i) crew.emplace_back(work);
+        work();
+        for (auto& t : crew) t.join();
+        if (failed) throw Standard_Failure("поддержка не построена");
         std::vector<TopoDS_Shape> parts;
-        // Curved walls are taken as facets here: a support does not need them
-        // exact, and a curved wall against its own shifted copy takes seconds.
-        TopoDS_Shape space = gone, flat = scFacet(area, fr, 0.015 / s1);
-        if (!flat.IsNull()) {
-          std::vector<std::pair<TopoDS_Shape, std::string>> unused;
-          space = scBool<BRepAlgoAPI_Common>(body, scSolids(scCone(flat, L, s0, s1, {}, "", &unused)))->Shape();
-          if (zone) space = scBool<BRepAlgoAPI_Common>(scBox(lo, hi), scSolids(space))->Shape();
-          if (!placedBars.empty()) space = scBool<BRepAlgoAPI_Cut>(space, placedBars)->Shape();
-        }
-        const auto waste1 = scSolids(space);
-        for (auto& s : spots) {
-          Cell c;
-          for (int q = 0; q < 2; ++q) {  // a foot that can stand by itself
-            double add = std::max(0.0, 2.0 - (s.hi[q] - s.lo[q])) / 2;
-            c.lo[q] = s.lo[q] - add, c.hi[q] = s.hi[q] + add;
-          }
-          c.lo[2] = s.lo[2] - 1, c.hi[2] = s.hi[2] + 1;
-          std::vector<Job> jobs;
-          split(c, waste1, jobs);
-          std::atomic<size_t> next{0};
-          std::atomic<bool> failed{false};
-          auto work = [&] {
-            for (size_t i; !failed && (i = next++) < jobs.size();) try {
-                pull(jobs[i]);
-              } catch (...) {
-                failed = true;
-              }
-          };
-          std::vector<std::thread> crew;
-          const size_t hands = std::min<size_t>(jobs.size(), std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
-          for (size_t i = 1; i < hands; ++i) crew.emplace_back(work);
-          work();
-          for (auto& t : crew) t.join();
-          if (failed) throw Standard_Failure("поддержка не построена");
-          std::vector<TopoDS_Shape> got;
-          for (auto& job : jobs) got.insert(got.end(), job.got.begin(), job.got.end());
-          if (got.size() > 1) {  // the halves of one support grow together again
-            std::vector<TopoDS_Shape> rest(got.begin() + 1, got.end());
-            got = scSolids(scBool<BRepAlgoAPI_Fuse>(got[0], rest)->Shape());
-          }
-          for (auto& r : got)
-            if (solidVolume(r) >= in.crumb) parts.push_back(r);
-        }
+        for (auto& d : done) parts.insert(parts.end(), d.begin(), d.end());
         if (!parts.empty()) {
-          TopoDS_Shape c = unify(scCompound(parts));
+          TopoDS_Shape c = scCompound(parts);
           out->supports = make(c, nameFaces(c, [&](const TopoDS_Shape&) { return in.tag + ".support"; }));
           out->supportCount = (int)parts.size();
         }
