@@ -103,8 +103,8 @@ json defaultsFor(const std::string& type) {
     return {{"bodies", json::array()}, {"light", nullptr}, {"profiles", json::array()}, {"area", "shadow"},
             {"keep_left", "0 mm"}, {"keep_right", "0 mm"}, {"keep_front", "0 mm"}, {"keep_back", "0 mm"},
             {"keep_bottom", "3 mm"}, {"keep_top", "0 mm"}, {"loose", "bridge"}, {"bridge_width", "0.8 mm"},
-            {"overhangs", "supports"}, {"support_gap", "0.2 mm"}, {"overhang_angle", "45 deg"},
-            {"bridge_span", "5 mm"}, {"print_up", "origin/z"}, {"print_flip", false}};
+            {"overhangs", "supports"}, {"support_gap", "0.2 mm"}, {"overhang_angle", "60 deg"},
+            {"bridge_span", "10 mm"}, {"print_up", "origin/z"}, {"print_flip", false}};
   if (type == "light")
     return {{"kind", "led"}, {"preset", ""}, {"on", true}, {"plane", "origin/xy"}, {"point", nullptr}, {"body", nullptr},
             {"x", "0 mm"}, {"y", "0 mm"}, {"height", "50 mm"}, {"tilt", "0 deg"}, {"turn", "0 deg"}, {"flip", true},
@@ -883,6 +883,7 @@ Status Document::addFeature(const std::string& type, const json& in, int64_t* ou
   auto f = std::make_unique<Feature>();
   f->id = allocId();
   f->type = type;
+  if (type == "shadow_cut") f->schema = 2;  // see fromJson
   f->name = uniqueFeatureName(type);
   if (in.is_object() && in.contains("name") && in["name"].is_string()) f->name = in["name"].get<std::string>();
   touchedF_[f->id] = nullptr;
@@ -1689,6 +1690,7 @@ json Document::toJson() const {
 }
 
 Status Document::fromJson(const json& j) {
+  bool migrated = false;
   try {
     if (j.value("format", "") != "bluesketch") return Status::Err(BS_ERR_FORMAT, "Это не документ BlueSketch");
     name_ = j.value("name", "Без названия");
@@ -1707,6 +1709,18 @@ Status Document::fromJson(const json& j) {
       features_.push_back(std::move(f));
     }
     params_.fromJson(j.at("params"));
+    // Shadow cuts made before 0.37 have the old limits for overhangs, which put
+    // supports where none are needed. Limits that were changed by hand stay.
+    for (auto& f : features_) {
+      if (f->type != "shadow_cut" || f->schema >= 2) continue;
+      f->schema = 2, migrated = true;
+      for (auto [key, was, now] : {std::tuple{"overhang_angle", "45 deg", "60 deg"}, {"bridge_span", "5 mm", "10 mm"}}) {
+        if (!f->params.contains(key)) continue;
+        const json& v = f->params[key];
+        const Param* p = v.is_object() && v.contains("param") ? params_.get(v["param"].get<int64_t>()) : nullptr;
+        if (p && p->expr.source() == was) params_.setExpr(p->id, now);
+      }
+    }
     // Guarantee id allocation stays above everything stored.
     int64_t maxId = 0;
     for (auto& [id, p] : params_.all()) maxId = std::max(maxId, id);
@@ -1728,7 +1742,7 @@ Status Document::fromJson(const json& j) {
   undo_.clear();
   redo_.clear();
   ++revision_;
-  dirty_ = false;
+  dirty_ = migrated;
   requestRecompute();
   return Status::Ok();
 }

@@ -300,6 +300,98 @@ TEST_CASE("shadow cut: loose pieces are tied, removed or reported") {
   bs_doc_close(d);
 }
 
+// What needs a support: nothing under the layer, or held on one side only and
+// leaning more than 60 degrees.
+TEST_CASE("shadow cut: which overhangs get a support") {
+  using namespace bs::overhang;
+  const double up[3] = {0, 0, 1};
+  const Axes ax(up);
+  // A convex outline in x, z (counter-clockwise seen from -y) over y0..y1.
+  auto prism = [](std::vector<Tri>* t, std::vector<std::array<double, 2>> p, double y0, double y1) {
+    const size_t n = p.size();
+    auto at = [&](size_t i, double y) { return V3{p[i % n][0], y, p[i % n][1]}; };
+    for (size_t i = 0; i < n; ++i) {
+      t->push_back({{at(i, y0), at(i + 1, y1), at(i + 1, y0)}});
+      t->push_back({{at(i, y0), at(i, y1), at(i + 1, y1)}});
+      if (i < 2) continue;
+      t->push_back({{at(0, y0), at(i - 1, y0), at(i, y0)}});
+      t->push_back({{at(0, y1), at(i, y1), at(i - 1, y1)}});
+    }
+  };
+  auto box = [&](std::vector<Tri>* t, double x0, double z0, double x1, double z1, double y0 = 0, double y1 = 6) {
+    prism(t, {{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}}, y0, y1);
+  };
+  std::vector<Tri> gone;
+  box(&gone, -50, 2, 80, 60, -20, 30);
+  const Probe air(gone, ax);
+  auto spots = [&](const std::vector<Tri>& t) { return find(Probe(t, ax), air, {}); };
+  auto base = [&] {
+    std::vector<Tri> t;
+    box(&t, 0, 0, 40, 2);
+    box(&t, 0, 0, 4, 40);
+    return t;
+  };
+  // An arm out of one wall, its underside leaning by `deg` from the vertical.
+  auto arm = [&](double deg) {
+    auto t = base();
+    const double len = 12, rise = len / std::tan(deg * M_PI / 180);
+    prism(&t, {{3, 15}, {4, 15}, {4 + len, 15 + rise}, {4 + len, 17 + rise}, {3, 17 + rise}}, 0, 6);
+    return t;
+  };
+  CHECK(spots(base()).empty());
+  CHECK(spots(arm(50)).empty());
+  CHECK(spots(arm(58)).empty());
+  CHECK(spots(arm(63)).size() == 1);
+  CHECK(spots(arm(85)).size() == 1);
+  // Two walls hold the same flat ceiling: a bridge, unless it is long.
+  auto gate = [&](double w) {
+    auto t = base();
+    box(&t, 4 + w, 0, 8 + w, 40);
+    box(&t, 2, 20, 6 + w, 24);
+    return t;
+  };
+  CHECK(spots(gate(9)).empty());
+  auto wide = spots(gate(20));
+  REQUIRE(wide.size() == 1);
+  for (auto& p : wide[0].pts) CHECK(std::abs(p.a - 14) < 6);  // in the middle only
+  // A short ledge holds by itself.
+  auto ledge = base();
+  box(&ledge, 2, 20, 4.6, 24);
+  CHECK(spots(ledge).empty());
+  // A piece that starts in the air, however steep it is.
+  auto island = base();
+  prism(&island, {{20, 20}, {22, 28}, {18, 28}}, 0, 6);
+  REQUIRE(spots(island).size() == 1);
+  CHECK(spots(island)[0].pts[0].top == doctest::Approx(20).epsilon(0.05));
+  // An arch: only where its tangent leans more than 60 degrees and nothing
+  // has closed over it yet.
+  auto arch = base();
+  box(&arch, 34, 0, 38, 40);
+  for (int i = 0; i < 60; ++i) {  // radius 15 round (19, 5), filled up to z = 24
+    const double a0 = M_PI * i / 60, a1 = M_PI * (i + 1) / 60;
+    const double x1 = 19 + 15 * std::cos(a0), z1 = 5 + 15 * std::sin(a0), x0 = 19 + 15 * std::cos(a1), z0 = 5 + 15 * std::sin(a1);
+    prism(&arch, {{x0, z0}, {x1, z1}, {x1, 24}, {x0, 24}}, 0, 6);
+  }
+  auto top = spots(arch);
+  REQUIRE(!top.empty());
+  for (auto& s : top)
+    for (auto& p : s.pts) CHECK(std::abs(p.a - 19) < 15 * 0.5 + 0.8);
+
+  // The comb under the long arm: thin plates, tied, clear of everything.
+  const auto t = arm(85);
+  const Probe mat(t, ax);
+  const auto s = spots(t);
+  const Comb c = comb(s[0], mat, -20, 3, {});
+  CHECK(c.plates.size() >= 2);
+  CHECK(c.plates.size() <= 4);
+  for (auto& p : c.plates)
+    for (auto& q : p.ring) {
+      CHECK(q[1] >= 2.195);
+      CHECK(q[1] <= 15 + 12 / std::tan(85 * M_PI / 180) - 0.19);
+    }
+  CHECK(!c.bars.empty());
+}
+
 TEST_CASE("shadow cut: supports keep the gap, bars leave no overhang") {
   if (!bs_has_3d()) return;
   bs_doc* d = bs_doc_new(nullptr);
@@ -323,24 +415,26 @@ TEST_CASE("shadow cut: supports keep the gap, bars leave no overhang") {
     const double up[3] = {0, 0, 1};
     bs::overhang::Axes ax(up);
     // Columns through the wall: body, 0.2 mm of air, support, 0.2 mm of air, body.
-    bs::overhang::Columns bc(bt, ax, 27, -30, 0.25, 16, 240), sc(st, ax, 27, -30, 0.25, 16, 240);
-    int seen = 0;
-    for (size_t c = 0; c < 16 * 240; ++c) {
-      double lo = -1, hi = -1;
-      for (double w = 0; w < 30; w += 0.1)
-        if (auto s = sc.at(c, w)) {
-          lo = (*s)[0], hi = (*s)[1];
-          break;
-        }
-      if (lo < 0) continue;
-      ++seen;
-      auto under = bc.at(c, lo - 0.25), over = bc.at(c, hi + 0.25);
-      REQUIRE(under);
-      REQUIRE(over);
-      CHECK(lo - (*under)[1] == doctest::Approx(0.2).epsilon(0.02));
-      CHECK((*over)[0] - hi == doctest::Approx(0.2).epsilon(0.02));
-    }
-    CHECK(seen > 200);
+    bs::overhang::Probe body(bt, ax), support(st, ax);
+    int seen = 0, all = 0, ridge = 0;
+    std::vector<bs::overhang::Probe::Seg> in, on;
+    for (double y = -30; y < 30; y += 0.1)
+      for (double x = 27; x < 31; x += 0.1) {
+        support.at(x, y, &in);
+        body.at(x, y, &on);
+        if (on.size() > 1) ++all;
+        if (in.empty()) continue;
+        ++seen;
+        if (on.size() != 2) continue;  // not under the wall: the rim of a plate
+        CHECK(in.front().lo - on[0].hi >= 0.17);
+        CHECK(on[1].lo - in.back().hi >= 0.17);
+        ridge += on[1].lo - in.back().hi < 0.35;  // a plate; the rest are ties between them
+        // Held at both sides of the window: nothing stands next to them.
+        CHECK(std::abs(y) < 12);
+      }
+    // Posts a light finger can take away, not a plug: a small part of the window.
+    CHECK(ridge > 20);
+    CHECK(seen < all / 5);
     CHECK((b.get(sup).flags & BS_BODY_SUPPORT) != 0);
     CHECK((b.get(box).flags & BS_BODY_SUPPORT) == 0);
   }
@@ -355,7 +449,7 @@ TEST_CASE("shadow cut: supports keep the gap, bars leave no overhang") {
   // In the file for printing they are whole: both volumes are there.
   {
     double all = volume(Bodies(d).get(box)) + volume(Bodies(d).get(sup));
-    CHECK(volume(Bodies(d).get(sup)) > 10);
+    CHECK(volume(Bodies(d).get(sup)) > 2);
     std::string path = "supports_test.stl";
     int64_t job = 0;
     static std::atomic<int> done;

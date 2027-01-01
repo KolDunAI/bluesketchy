@@ -64,16 +64,23 @@ void main() {
     expect(shade(70, 0), 0);
     expect(shade(70, 32), 1);
 
-    // вид на стенку снаружи, середина поддержки — в середине кадра
+    // вид на стенку снаружи, стойка поддержки — в середине кадра: самый большой
+    // её треугольник, который смотрит вдоль X
+    var most = 0.0;
+    var target = [0.0, 0.0, 0.0];
+    for (var t = 0; t < sup.nTriangles; t++) {
+      List<double> at(int k) =>
+          sup.positions.sublist(sup.indices[3 * t + k] * 3).take(3).toList();
+      final (a, b, c) = (at(0), at(1), at(2));
+      final area =
+          ((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])).abs();
+      if (area > most) {
+        most = area;
+        target = [for (var k = 0; k < 3; k++) (a[k] + b[k] + c[k]) / 3];
+      }
+    }
     const size = Size(400, 300);
-    final cam = Camera(
-      yaw: -math.pi / 2,
-      pitch: 0,
-      scale: 8,
-      target: [
-        for (var k = 0; k < 3; k++) (sup.bboxMin[k] + sup.bboxMax[k]) / 2,
-      ],
-    );
+    final cam = Camera(yaw: -math.pi / 2, pitch: 0, scale: 8, target: target);
     final centre = (150 * 400 + 200) * 4;
     const sheet = Color(0xFF1B4F9C);
     for (final fill in [null, sheet]) {
@@ -114,14 +121,15 @@ void main() {
     }
 
     // касание: сама поддержка выбирается, её невидимые рёбра — нет
-    final hit = hitTestScene(s, cam, size, const Offset(200, 150))!;
-    expect((hit.kind, hit.bodyId), (PickKind.face, cut));
+    var taps = 0;
     for (var x = 0.0; x < 400; x += 5) {
       for (var y = 0.0; y < 300; y += 5) {
         final p = hitTestScene(s, cam, size, Offset(x, y));
         if (p?.kind == PickKind.edge) expect(p!.bodyId, wall);
+        if (p?.kind == PickKind.face && p!.bodyId == cut) taps++;
       }
     }
+    expect(taps, greaterThan(0));
 
     // освещённый вид: сквозь поддержку видно то, что за ней
     final t = s.lightTracer()!;

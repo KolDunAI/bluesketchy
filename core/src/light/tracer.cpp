@@ -218,7 +218,7 @@ uint8_t toByte(float x, float scale) {
 }
 constexpr uint32_t kScreenRgb = 0xE8E4DC, kSelectedRgb = 0xFFD23F, kHolderRgb = 0xD8D8D8;
 constexpr int kEmit = 256;
-constexpr float kVeil = 0.35f;  // opacity of supports, as in the ordinary view
+constexpr float kVeil = 0.45f;  // opacity of supports, as in the ordinary view
 }  // namespace
 
 Tracer::Tracer(std::shared_ptr<const Scene> sc) : sc_(std::move(sc)) {
