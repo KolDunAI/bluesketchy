@@ -24,6 +24,7 @@ import '../export/stl_dialog.dart';
 import '../export/model_thumbnail.dart';
 import '../state/app_settings.dart';
 import '../state/editor_controller.dart';
+import '../state/section_state.dart';
 import '../picture/picture_dialog.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
@@ -31,6 +32,7 @@ import '../widgets/glass_dialog.dart';
 import '../widgets/numeric_pad.dart';
 import 'array_panel.dart';
 import 'paint_panel.dart';
+import 'section_panel.dart';
 import 'value_field.dart';
 import 'browser.dart';
 import '../drawing/drawing_screen.dart';
@@ -145,6 +147,19 @@ class _EditorScreenState extends State<EditorScreen>
   Offset _slidersAt = Offset.zero;
   bool _slidersUp = false;
   double? _viewButtonsHeight;
+
+  /// Высота окна разреза.
+  double? _sectionHeight;
+
+  /// Направление на зрителя.
+  List<double> get _viewDir {
+    final k = _camera.value, cp = math.cos(k.pitch);
+    return [
+      -math.sin(k.yaw) * cp,
+      -math.cos(k.yaw) * cp,
+      math.sin(k.pitch),
+    ];
+  }
 
   void _showSliders() => showSlidersMenu(
     context,
@@ -493,10 +508,26 @@ class _EditorScreenState extends State<EditorScreen>
   bool get inSketch => c.mode == EditorMode.sketch;
 
   @override
+  SectionState? get section => c.section;
+
+  @override
+  void setSection(SectionKind? kind, {double? offset, bool? flip}) {
+    if (kind == null) {
+      c.stopSection();
+      return;
+    }
+    c.startSection(kind, view: _viewDir);
+    if (flip != null && c.section?.flip != flip) c.flipSection();
+    if (offset != null) c.setSectionOffset(offset);
+  }
+
+  @override
   void setDisplay(ModelDisplay d) {
     setState(() => s.setJson('modelDisplay', d.name));
     if (d == ModelDisplay.light && !c.hasLight) {
       c.showNotice('Нет включённых источников света: добавьте в группе «Свет»');
+    } else if (d == ModelDisplay.light && c.section != null) {
+      c.showNotice('Свет и тени видны без разреза: уберите его');
     }
   }
 
@@ -790,6 +821,9 @@ class _EditorScreenState extends State<EditorScreen>
       onBrowser: () => _toggleBrowser(BrowserTab.model),
       onParams: () => _toggleBrowser(BrowserTab.params),
       onSliders: _showSliders,
+      onSection: () => c.section != null || c.sectionPick != null
+          ? c.stopSection()
+          : c.startSection(SectionKind.x, view: _viewDir),
       browserOpen: _browser != null,
       onAgent: widget.agent == null ? null : _toggleAgent,
       agentOpen: _agentOpen,
@@ -915,7 +949,20 @@ class _EditorScreenState extends State<EditorScreen>
     final slidersBottom =
         bottomEdge + (sketch ? 72.0 : (_viewButtonsHeight ?? 44.0) + gap);
     final slidersW = w - _occupied.left - _occupied.right;
-    final slidersH = h - topEdge - slidersBottom - gap;
+    // разрез: над кнопками видов, слайдеры — ещё выше
+    final showSection =
+        !sketch &&
+        (c.section != null || c.sectionPick != null) &&
+        slidersW >= 200 &&
+        // на телефоне эти окна занимают то же место
+        !(narrow &&
+            (c.inOperation ||
+                leftOpen ||
+                c.painting ||
+                c.arrayEdit != null ||
+                c.geoPick != null));
+    final sectionH = showSection ? (_sectionHeight ?? 140.0) + gap : 0.0;
+    final slidersH = h - topEdge - slidersBottom - gap - sectionH;
     final showSliders =
         !c.inOperation &&
         c.floatingSliders.isNotEmpty &&
@@ -939,7 +986,8 @@ class _EditorScreenState extends State<EditorScreen>
           )
         : ModelView(
             key: _modelKey,
-            scene: c.scene,
+            scene: c.sectioned(c.scene),
+            sceneMoving: c.sectionMoving,
             camera: _camera,
             fitOnStart: !_restoredCamera && !_intro,
             safeArea: _safeArea,
@@ -948,7 +996,7 @@ class _EditorScreenState extends State<EditorScreen>
             picks: c.highlighted,
             pickEdges: c.pickEdges,
             pickFaces: c.pickFaces,
-            pickScene: c.editScene,
+            pickScene: c.sectioned(c.editScene),
             pickSceneEdges: c.editOnlyEdges,
             hiddenSketches: c.usedSketches,
             pickLines: c.axisCandidates,
@@ -976,7 +1024,7 @@ class _EditorScreenState extends State<EditorScreen>
             display: _display,
             onHoverSketch: c.setHoverSketch,
             onOpenSketch: c.openSketchById,
-            handles: c.opHandles,
+            handles: c.inOperation ? c.opHandles : c.sectionHandles,
             images: [
               for (final im in c.placedImages)
                 if (c.pictures.image(im.source) case final pic?) (im, pic),
@@ -1585,11 +1633,38 @@ class _EditorScreenState extends State<EditorScreen>
                 ),
               ),
 
+            if (showSection)
+              Positioned(
+                left: _occupied.left,
+                // над системной клавиатурой: смещение набирают
+                bottom: math.max(
+                  slidersBottom,
+                  MediaQuery.viewInsetsOf(context).bottom + gap,
+                ),
+                width: math.min(330, slidersW),
+                child: GlassScope.overlay(
+                  context,
+                  base,
+                  _MeasureHeight(
+                    onHeight: (h) {
+                      if (_sectionHeight != h) {
+                        setState(() => _sectionHeight = h);
+                      }
+                    },
+                    child: SectionPanel(
+                      key: const ValueKey('sectionPanel'),
+                      c: c,
+                      view: () => _viewDir,
+                    ),
+                  ),
+                ),
+              ),
+
             // слайдеры параметров: без подложки, модель видна насквозь
             if (showSliders)
               Positioned(
                 left: _occupied.left,
-                bottom: slidersBottom,
+                bottom: slidersBottom + sectionH,
                 width: math.min(280, slidersW),
                 child: overlay(
                   FloatingSliders(

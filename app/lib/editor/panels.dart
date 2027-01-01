@@ -890,15 +890,10 @@ class AdaptivePanel extends StatelessWidget {
         cmds.patternPathBody,
         cmds.mirrorBody,
         cmds.measure,
+        cmds.section,
         cmds.drawing,
         cmds.paint,
         cmds.exportStl,
-        cmds.stub(
-          'section',
-          'Сечение',
-          BsIcons.section,
-          key: 'Shift+X',
-        ),
       ];
     }
     if (c.projecting) return [cmds.project, cmds.projectAll, cmds.cancelTool];
