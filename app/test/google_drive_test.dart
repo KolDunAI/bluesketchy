@@ -378,7 +378,7 @@ void main() {
       addTearDown(t.view.reset);
       await t.pumpWidget(MaterialApp(
         key: ValueKey(size),
-        theme: buildTheme(GlassPalette.light),
+        theme: buildTheme(BsPalette.light),
         home: Builder(
           builder: (c) => TextButton(onPressed: () => showCloudDialog(c, d.sync), child: const Text('open')),
         ),

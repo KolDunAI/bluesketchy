@@ -303,9 +303,9 @@ void main() {
     await list.add('Скругление падает на острой вершине', 'Уменьши радиус');
     await t.pumpWidget(
       MaterialApp(
-        theme: buildTheme(GlassPalette.light),
+        theme: buildTheme(BsPalette.light),
         home: GlassScope(
-          palette: GlassPalette.light,
+          palette: BsPalette.light,
           light: true,
           child: Builder(
             builder: (c) => TextButton(onPressed: () => showAgentMistakes(c, list), child: const Text('открыть')),

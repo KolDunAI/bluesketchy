@@ -2250,9 +2250,9 @@ void main() {
 
     await t.pumpWidget(
       MaterialApp(
-        theme: buildTheme(GlassPalette.light),
+        theme: buildTheme(BsPalette.light),
         home: GlassScope(
-          palette: GlassPalette.light,
+          palette: BsPalette.light,
           child: DrawingScreen(doc: c.doc, title: 'Пластина'),
         ),
       ),
@@ -2374,9 +2374,9 @@ void main() {
     final (d2, _) = (await t.runAsync(() => core!.open(path)))!;
     await t.pumpWidget(
       MaterialApp(
-        theme: buildTheme(GlassPalette.light),
+        theme: buildTheme(BsPalette.light),
         home: GlassScope(
-          palette: GlassPalette.light,
+          palette: BsPalette.light,
           child: DrawingScreen(doc: d2, title: 'Пластина'),
         ),
       ),

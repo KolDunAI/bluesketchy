@@ -36,7 +36,7 @@ import 'icon_finder.dart';
 
 /// Как [host], но с настоящим шрифтом — для снимков.
 Widget shot(EditorController c, Brightness b) {
-  final p = b == Brightness.light ? GlassPalette.light : GlassPalette.dark;
+  final p = b == Brightness.light ? BsPalette.light : BsPalette.dark;
   final t = buildTheme(p);
   return MaterialApp(
     debugShowCheckedModeBanner: false,

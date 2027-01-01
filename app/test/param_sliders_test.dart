@@ -250,7 +250,7 @@ void main() {
       }
       c.updateSliders([for (final (_, s) in c.sliders) s.copyWith(floating: true)]);
       c.mode = EditorMode.model;
-      final pal = b == Brightness.light ? GlassPalette.light : GlassPalette.dark;
+      final pal = b == Brightness.light ? BsPalette.light : BsPalette.dark;
       final th = buildTheme(pal);
       final key = GlobalKey();
       await t.pumpWidget(

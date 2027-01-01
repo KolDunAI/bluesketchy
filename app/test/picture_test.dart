@@ -84,14 +84,14 @@ void main() {
   });
 
   Widget app(EditorController c) {
-    final t = buildTheme(GlassPalette.dark);
+    final t = buildTheme(BsPalette.dark);
     return RepaintBoundary(
       key: frame,
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: t.copyWith(textTheme: t.textTheme.apply(fontFamily: 'Shot')),
         home: GlassScope(
-          palette: GlassPalette.dark,
+          palette: BsPalette.dark,
           child: EditorScreen(controller: c, settings: AppSettings.memory(), onClose: () {}, onExport: (_) {}),
         ),
       ),

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:glass_ui/glass_ui.dart' show MagneticPointerHost;
 import 'package:material_ui/material_ui.dart';
 
 import 'agent/agent_bridge.dart';
@@ -49,8 +50,8 @@ class BlueSketchApp extends StatelessWidget {
       builder: (context, _) => MaterialApp(
         title: 'BlueSketch',
         debugShowCheckedModeBanner: false,
-        theme: buildTheme(GlassPalette.light),
-        darkTheme: buildTheme(GlassPalette.dark),
+        theme: buildTheme(BsPalette.light),
+        darkTheme: buildTheme(BsPalette.dark),
         themeMode: settings.themeMode,
         // без stretch-overscroll (меняет прозрачность стекла); мышь, тачпад
         // и стилус прокручивают списки (Tier 3 Mouse_Trackpad_Basic)
@@ -71,7 +72,10 @@ class BlueSketchApp extends StatelessWidget {
           return GlassScope(
             palette: GlassPalette.of(context),
             light: settings.lightMode,
-            child: WindowShotRoot(child: content),
+            // блики на кромках кнопок поворачиваются к пальцу и курсору
+            child: MagneticPointerHost(
+              child: WindowShotRoot(child: content),
+            ),
           );
         },
         home: AppShell(core: core, settings: settings, library: library),

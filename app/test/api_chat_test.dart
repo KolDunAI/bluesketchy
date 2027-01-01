@@ -96,9 +96,9 @@ void main() {
         RepaintBoundary(
           key: key,
           child: MaterialApp(
-            theme: buildTheme(GlassPalette.light),
+            theme: buildTheme(BsPalette.light),
             home: GlassScope(
-              palette: GlassPalette.light,
+              palette: BsPalette.light,
               light: true,
               child: EditorScreen(controller: c, settings: settings, agent: a, onClose: () {}, onExport: (_) {}),
             ),
