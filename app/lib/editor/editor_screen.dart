@@ -38,6 +38,7 @@ import 'commands.dart';
 import 'model_text_dialog.dart';
 import 'object_menu.dart';
 import 'panels.dart';
+import 'param_sliders.dart';
 import 'timeline.dart';
 
 /// Редактор: холст на всё окно, панели поверх него (план UI, «Адаптивная
@@ -138,6 +139,21 @@ class _EditorScreenState extends State<EditorScreen>
     if (!_agentOpen) _canvasFocus.requestFocus();
   });
   late EditorCommands _cmds;
+
+  /// Где открыть меню слайдеров: под шапкой, на телефоне — над полосой.
+  Offset _slidersAt = Offset.zero;
+  bool _slidersUp = false;
+  double? _viewButtonsHeight;
+
+  void _showSliders() => showSlidersMenu(
+    context,
+    c,
+    at: _slidersAt,
+    up: _slidersUp,
+    onParams: () {
+      if (_browser != BrowserTab.params) _toggleBrowser(BrowserTab.params);
+    },
+  );
 
   // текущая геометрия зон — для «показать всё» в свободную часть
   EdgeInsets _occupied = EdgeInsets.zero;
@@ -772,6 +788,7 @@ class _EditorScreenState extends State<EditorScreen>
       onBack: _back,
       onBrowser: () => _toggleBrowser(BrowserTab.model),
       onParams: () => _toggleBrowser(BrowserTab.params),
+      onSliders: _showSliders,
       browserOpen: _browser != null,
       onAgent: widget.agent == null ? null : _toggleAgent,
       agentOpen: _agentOpen,
@@ -887,6 +904,24 @@ class _EditorScreenState extends State<EditorScreen>
       (rightPanel ? panelW + gap * 2 : gap) + pad.right,
       bottomEdge,
     );
+
+    _slidersUp = narrow;
+    _slidersAt = Offset(
+      w - pad.right - gap,
+      narrow ? h - bottomEdge : headerTop + headerH + 4,
+    );
+    // над кнопками видов модели или счётчиком степеней свободы чертежа
+    final slidersBottom =
+        bottomEdge + (sketch ? 72.0 : (_viewButtonsHeight ?? 44.0) + gap);
+    final slidersW = w - _occupied.left - _occupied.right;
+    final slidersH = h - topEdge - slidersBottom - gap;
+    final showSliders =
+        !c.inOperation &&
+        c.floatingSliders.isNotEmpty &&
+        slidersW >= 160 &&
+        slidersH >= FloatingSliders.rowHeight &&
+        // на телефоне эти окна занимают то же место
+        !(narrow && (leftOpen || c.painting || c.arrayEdit != null));
 
     final pickLights =
         !c.inOperation && !c.painting && !c.measuring && c.geoPick == null;
@@ -1532,12 +1567,34 @@ class _EditorScreenState extends State<EditorScreen>
                 child: GlassScope.overlay(
                   context,
                   base,
-                  ViewCubeButtons(
-                    onView: (i) => _modelKey.currentState?.standardView(i),
-                    onFit: _fit,
-                    onRealSize: _realSize,
-                    display: _display,
-                    onDisplay: setDisplay,
+                  _MeasureHeight(
+                    onHeight: (h) {
+                      if (_viewButtonsHeight != h) {
+                        setState(() => _viewButtonsHeight = h);
+                      }
+                    },
+                    child: ViewCubeButtons(
+                      onView: (i) => _modelKey.currentState?.standardView(i),
+                      onFit: _fit,
+                      onRealSize: _realSize,
+                      display: _display,
+                      onDisplay: setDisplay,
+                    ),
+                  ),
+                ),
+              ),
+
+            // слайдеры параметров: без подложки, модель видна насквозь
+            if (showSliders)
+              Positioned(
+                left: _occupied.left,
+                bottom: slidersBottom,
+                width: math.min(280, slidersW),
+                child: overlay(
+                  FloatingSliders(
+                    c: c,
+                    maxHeight: slidersH,
+                    onEdit: (p) => setState(() => _editingParam = p),
                   ),
                 ),
               ),

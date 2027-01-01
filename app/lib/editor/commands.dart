@@ -216,6 +216,7 @@ class EditorCommands {
     this.onAgent,
     this.agentOpen = false,
     this.onParams,
+    this.onSliders,
     this.browserOpen = false,
     this.onDrawing,
     this.onExportStl,
@@ -258,6 +259,9 @@ class EditorCommands {
   final VoidCallback? onAgent;
   final bool agentOpen;
   final VoidCallback? onParams;
+
+  /// Меню слайдеров поверх модели.
+  final VoidCallback? onSliders;
   final bool browserOpen;
 
   /// Лист с видами модели.
@@ -1406,6 +1410,16 @@ class EditorCommands {
     run: onParams,
   );
 
+  Command get sliders => Command(
+    id: 'sliders',
+    label: 'Слайдеры параметров',
+    icon: TablerIcons.adjustments,
+    keyLabel: 'Ctrl+L',
+    keys: const [SingleActivator(LogicalKeyboardKey.keyL, control: true)],
+    active: c.floatingSliders.isNotEmpty,
+    run: c.inOperation ? null : onSliders,
+  );
+
   Command get fit => Command(
     id: 'fit',
     label: 'Показать всё',
@@ -1765,6 +1779,7 @@ class EditorCommands {
     browser,
     if (onAgent != null) agent,
     parameters,
+    if (onSliders != null) sliders,
     picture,
     if (sketch) ...[
       tool(SketchTool.select, key: 'S', k: LogicalKeyboardKey.keyS),

@@ -166,6 +166,9 @@ class EditorHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
+              // на телефоне — в нижней полосе
+              if (wc != WidthClass.narrow && cmds.onSliders != null)
+                CommandButton(cmds.sliders),
               if (showTransitionInHeader) ...[
                 CommandButton(cmds.undo),
                 CommandButton(cmds.redo),
@@ -970,9 +973,11 @@ class AdaptivePanel extends StatelessWidget {
 
   List<Command> get settings {
     final t = {for (final c in tools) c.glyph ?? c.shape ?? c.icon};
-    return unique(
-      _settings.where((c) => !t.contains(c.glyph ?? c.shape ?? c.icon)),
-    );
+    return unique([
+      // на телефоне в шапке нет места: слайдеры — первыми в полосе
+      if (horizontal && cmds.onSliders != null) cmds.sliders,
+      ..._settings.where((c) => !t.contains(c.glyph ?? c.shape ?? c.icon)),
+    ]);
   }
 
   List<Command> get _settings {

@@ -8,6 +8,7 @@ import '../widgets/editable_name.dart';
 import 'object_menu.dart';
 import '../theme/palette.dart';
 import '../widgets/glass.dart';
+import 'param_sliders.dart';
 import 'value_field.dart';
 
 enum BrowserTab { model, params }
@@ -365,7 +366,8 @@ class _BrowserPanelState extends State<BrowserPanel> {
 
   Widget _paramRow(BuildContext context, Parameter p, String? owner) {
     final pal = GlassScope.paletteOf(context);
-    return Semantics(
+    final slider = c.sliderOf(p.id);
+    final row = Semantics(
       button: true,
       label: '${p.name} равно ${p.expr}, ${p.display}${p.comment.isNotEmpty ? ', ${p.comment}' : ''}',
       child: InkWell(
@@ -413,6 +415,16 @@ class _BrowserPanelState extends State<BrowserPanel> {
                   ],
                 ),
               ),
+              // у формулы двигать нечего, но включённый слайдер можно убрать
+              if (!p.formula || slider != null)
+                GlassButton(
+                  key: ValueKey('slider-toggle-${p.id}'),
+                  icon: TablerIcons.adjustments,
+                  tooltip: slider == null ? 'Добавить слайдер' : 'Убрать слайдер',
+                  small: true,
+                  active: slider != null,
+                  onPressed: () => c.toggleSlider(p),
+                ),
               PopupMenuButton<String>(
                 tooltip: 'Действия',
                 icon: const Icon(Icons.more_vert, size: 20),
@@ -427,6 +439,17 @@ class _BrowserPanelState extends State<BrowserPanel> {
           ),
         ),
       ),
+    );
+    if (slider == null) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 4),
+          child: ParamSliderRow(c: c, p: p, s: slider),
+        ),
+      ],
     );
   }
 
