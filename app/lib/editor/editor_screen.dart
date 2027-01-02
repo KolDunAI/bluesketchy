@@ -988,59 +988,67 @@ class _EditorScreenState extends State<EditorScreen>
             focusNode: _canvasFocus,
             onContextMenu: _contextMenu,
           )
-        : ModelView(
-            key: _modelKey,
-            scene: c.sectioned(c.scene),
-            sceneMoving: c.sectionMoving,
-            camera: _camera,
-            fitOnStart: !_restoredCamera && !_intro,
-            safeArea: _safeArea,
-            highlightSketch: c.lastSketchId,
-            lightMode: light,
-            picks: c.highlighted,
-            pickEdges: c.pickEdges,
-            pickFaces: c.pickFaces,
-            pickScene: c.sectioned(c.editScene),
-            pickSceneEdges: c.editOnlyEdges,
-            hiddenSketches: c.usedSketches,
-            pickLines: c.axisCandidates,
-            selectedLine: c.geoPick != null
-                ? c.geoPick!.refs.firstOrNull
-                : c.painting
-                ? c.paintEnds.where((r) => r.startsWith('vertex:')).firstOrNull
-                : c.operation?.type == FeatureType.extrude
-                ? c.operation?.directionRef
-                : c.operation?.axis,
-            onPickLine: c.pickAxis,
-            extraPlane: c.planePreview,
-            onPick: c.pickInModel,
-            sketch3d: c.pickableSketches,
-            sketchPoints: c.sketches3d,
-            sketchPicks: c.highlightedSketchPicks,
-            onPickSketch: c.pickSketch,
-            onPickChain: c.pickChain,
-            onContextMenu: _modelMenu,
-            focusSketch: c.focusSketch,
-            focusPlane: c.focusSketch == null
-                ? null
-                : c.sketchPlaneOf(c.focusSketch!),
-            showHiddenEdges: c.showHiddenEdges,
-            display: _display,
-            onHoverSketch: c.setHoverSketch,
-            onOpenSketch: c.openSketchById,
-            handles: c.inOperation ? c.opHandles : c.sectionHandles,
-            images: [
-              for (final im in c.placedImages)
-                if (c.pictures.image(im.source) case final pic?) (im, pic),
-            ],
-            onHandle: c.dragHandle,
-            selectedLight: c.selectedLight,
-            onPickLight: pickLights
-                ? c.selectFeature
-                : c.geoPick == null && c.operation?.activePick?.lights == true
-                ? c.pickLight
-                : null,
-            onOpenLight: pickLights ? c.openLight : null,
+        // без фокуса внутри экрана клавиши команд никто не услышит
+        : Focus(
+            focusNode: _canvasFocus,
+            autofocus: true,
+            child: Listener(
+              onPointerDown: (_) => _canvasFocus.requestFocus(),
+              child: ModelView(
+                key: _modelKey,
+                scene: c.sectioned(c.scene),
+                sceneMoving: c.sectionMoving,
+                camera: _camera,
+                fitOnStart: !_restoredCamera && !_intro,
+                safeArea: _safeArea,
+                highlightSketch: c.lastSketchId,
+                lightMode: light,
+                picks: c.highlighted,
+                pickEdges: c.pickEdges,
+                pickFaces: c.pickFaces,
+                pickScene: c.sectioned(c.editScene),
+                pickSceneEdges: c.editOnlyEdges,
+                hiddenSketches: c.usedSketches,
+                pickLines: c.axisCandidates,
+                selectedLine: c.geoPick != null
+                    ? c.geoPick!.refs.firstOrNull
+                    : c.painting
+                    ? c.paintEnds.where((r) => r.startsWith('vertex:')).firstOrNull
+                    : c.operation?.type == FeatureType.extrude
+                    ? c.operation?.directionRef
+                    : c.operation?.axis,
+                onPickLine: c.pickAxis,
+                extraPlane: c.planePreview,
+                onPick: c.pickInModel,
+                sketch3d: c.pickableSketches,
+                sketchPoints: c.sketches3d,
+                sketchPicks: c.highlightedSketchPicks,
+                onPickSketch: c.pickSketch,
+                onPickChain: c.pickChain,
+                onContextMenu: _modelMenu,
+                focusSketch: c.focusSketch,
+                focusPlane: c.focusSketch == null
+                    ? null
+                    : c.sketchPlaneOf(c.focusSketch!),
+                showHiddenEdges: c.showHiddenEdges,
+                display: _display,
+                onHoverSketch: c.setHoverSketch,
+                onOpenSketch: c.openSketchById,
+                handles: c.inOperation ? c.opHandles : c.sectionHandles,
+                images: [
+                  for (final im in c.placedImages)
+                    if (c.pictures.image(im.source) case final pic?) (im, pic),
+                ],
+                onHandle: c.dragHandle,
+                selectedLight: c.selectedLight,
+                onPickLight: pickLights
+                    ? c.selectFeature
+                    : c.geoPick == null && c.operation?.activePick?.lights == true
+                    ? c.pickLight
+                    : null,
+                onOpenLight: pickLights ? c.openLight : null,
+              ),
+            ),
           );
 
     Widget overlay(Widget child) =>

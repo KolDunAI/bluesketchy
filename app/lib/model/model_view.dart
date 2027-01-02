@@ -655,7 +655,7 @@ class ModelViewState extends State<ModelView> {
 
   /// Удержание пальцем/пером: меню (как ПКМ).
   Timer? _hold;
-  DateTime? _lastTap;
+  Duration? _lastTap;
   Offset? _lastTapAt;
 
   /// Чертёж, чья линия под точкой (по проводам сцены), или null.
@@ -689,11 +689,11 @@ class ModelViewState extends State<ModelView> {
     return best;
   }
 
-  void _tapAt(Offset at) {
-    final now = DateTime.now();
+  /// [now] — время самого касания: пока модель рисуется, обработчик опаздывает.
+  void _tapAt(Offset at, Duration now) {
     final dbl =
         _lastTap != null &&
-        now.difference(_lastTap!) < const Duration(milliseconds: 350) &&
+        now - _lastTap! < const Duration(milliseconds: 350) &&
         (at - _lastTapAt!).distance < 24;
     _lastTap = dbl ? null : now;
     _lastTapAt = at;
@@ -1185,7 +1185,7 @@ class ModelViewState extends State<ModelView> {
                   );
                 }
               } else {
-                _tapAt(e.localPosition);
+                _tapAt(e.localPosition, e.timeStamp);
               }
             }
             _tapValid = false;
