@@ -5,7 +5,7 @@ import '../theme/palette.dart';
 import 'bs_icons.dart';
 
 export 'package:glass_ui/glass_ui.dart'
-    show GlassScope, GlassBackground, StaggerIn, PanelLabel;
+    show GlassScope, GlassRim, GlassBackground, StaggerIn, PanelLabel;
 
 // Стекло рисует библиотека glass_ui (packages/glass_ui). Здесь только то,
 // чем BlueSketch от неё отличается: свои значки ([BsIcon]) и экономия на
@@ -44,6 +44,7 @@ class GlassCard extends StatelessWidget {
     tint: tint,
     blur: blur && !solid,
     fit: StackFit.passthrough,
+    rim: true,
     child: child,
   );
 }

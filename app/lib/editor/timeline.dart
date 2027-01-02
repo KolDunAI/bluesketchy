@@ -255,34 +255,37 @@ class _TimelineBarState extends State<TimelineBar> {
             ),
           Expanded(
             child: FocusTraversalGroup(
-              child: SingleChildScrollView(
-                controller: _scroll,
-                scrollDirection: Axis.horizontal,
-                physics: const ClampingScrollPhysics(),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Row(
-                      key: _rowKey,
-                      mainAxisSize: MainAxisSize.min,
-                      children: row,
-                    ),
-                    AnimatedPositioned(
-                      duration: dragging
-                          ? Duration.zero
-                          : Motion.of(context, Motion.standard),
-                      curve: Curves.easeOutCubic,
-                      left: markerX - 16,
-                      top: 0,
-                      bottom: 0,
-                      width: 32,
-                      child: _marker(
-                        context,
-                        tl.features.isEmpty ? -1 : tl.effectiveRollback,
-                        dragging,
+              // блики шагов — на своём слое
+              child: RepaintBoundary(
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  scrollDirection: Axis.horizontal,
+                  physics: const ClampingScrollPhysics(),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Row(
+                        key: _rowKey,
+                        mainAxisSize: MainAxisSize.min,
+                        children: row,
                       ),
-                    ),
-                  ],
+                      AnimatedPositioned(
+                        duration: dragging
+                            ? Duration.zero
+                            : Motion.of(context, Motion.standard),
+                        curve: Curves.easeOutCubic,
+                        left: markerX - 16,
+                        top: 0,
+                        bottom: 0,
+                        width: 32,
+                        child: _marker(
+                          context,
+                          tl.features.isEmpty ? -1 : tl.effectiveRollback,
+                          dragging,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -482,102 +485,116 @@ class _FeatureChip extends StatelessWidget {
               child: AnimatedOpacity(
                 duration: Motion.quick,
                 opacity: dim ? 0.45 : 1,
-                child: AnimatedContainer(
-                  duration: Motion.micro,
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 40,
-                  ),
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: tint != null
-                        ? Color.alphaBlend(
-                            tint.withValues(alpha: 0.25),
-                            p.glassFill,
-                          )
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  // кромка с бликом, как у кнопок; цвет ошибки и выбора
+                  // на ней не гаснет
+                  child: GlassRim(
+                    radius: 12,
+                    color:
+                        tint?.withValues(alpha: 0.8) ??
+                        (selected ? p.highlightBorder : p.glassBorder),
+                    unlit: tint != null
+                        ? tint.withValues(alpha: 0.8)
                         : selected
-                        ? p.highlightFill
-                        : p.glassFill,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color:
-                          tint?.withValues(alpha: 0.8) ??
-                          (selected ? p.highlightBorder : p.glassBorder),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Stack(
+                        ? p.highlightBorder
+                        : p.isDark
+                        ? null
+                        : p.text.withValues(alpha: 0.16),
+                    glint: p.isDark ? 0.75 : 1,
+                    shimmer: !GlassScope.lightOf(context),
+                    child: AnimatedContainer(
+                      duration: Motion.micro,
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 40,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                      decoration: BoxDecoration(
+                        color: tint != null
+                            ? Color.alphaBlend(
+                                tint.withValues(alpha: 0.25),
+                                p.glassFill,
+                              )
+                            : selected
+                            ? p.highlightFill
+                            : p.glassFill,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          // жёлтый значок (0.29): в скетче есть проекции,
-                          // чьё ребро пропало, а от них что-то зависит
-                          BsIconView(
-                            featureIcon(f.type).$1,
-                            size: 20,
-                            color: f.projectionsBroken > 0
-                                ? BlueprintColors.projectedBroken
-                                : p.text,
+                          Stack(
+                            children: [
+                              // жёлтый значок (0.29): в скетче есть проекции,
+                              // чьё ребро пропало, а от них что-то зависит
+                              BsIconView(
+                                featureIcon(f.type).$1,
+                                size: 20,
+                                color: f.projectionsBroken > 0
+                                    ? BlueprintColors.projectedBroken
+                                    : p.text,
+                              ),
+                              if (f.suppressed)
+                                Positioned.fill(
+                                  child: CustomPaint(
+                                    painter: _StrikePainter(p.text),
+                                  ),
+                                ),
+                            ],
                           ),
-                          if (f.suppressed)
-                            Positioned.fill(
-                              child: CustomPaint(
-                                painter: _StrikePainter(p.text),
+                          if (f.hidden) ...[
+                            const SizedBox(width: 2),
+                            BsIconView(
+                              BsIcons.hide,
+                              size: 14,
+                              color: p.textMuted,
+                            ),
+                          ],
+                          if (mark != null) ...[
+                            const SizedBox(width: 2),
+                            Text(
+                              mark,
+                              style: TextStyle(
+                                color: tint,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
+                          ],
+                          // потерянные ссылки (0.22): «выберите заново»
+                          if (f.refsBroken > 0) ...[
+                            const SizedBox(width: 2),
+                            BsIconView(
+                              BsIcons.unlinkPattern,
+                              size: 14,
+                              color: SemanticColors.error,
+                            ),
+                          ],
+                          if (showName) ...[
+                            const SizedBox(width: 6),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: c.renaming == f.id ? 160 : 220,
+                              ),
+                              child: IntrinsicWidth(
+                                child: EditableName(
+                                  text: f.name,
+                                  editing: c.renaming == f.id,
+                                  onStartEdit: () => c.startRename(f.id),
+                                  onSubmit: (v) => c.finishRename(f.id, v),
+                                  onCancel: c.cancelRename,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.text,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
-                      if (f.hidden) ...[
-                        const SizedBox(width: 2),
-                        BsIconView(
-                          BsIcons.hide,
-                          size: 14,
-                          color: p.textMuted,
-                        ),
-                      ],
-                      if (mark != null) ...[
-                        const SizedBox(width: 2),
-                        Text(
-                          mark,
-                          style: TextStyle(
-                            color: tint,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                      // потерянные ссылки (0.22): «выберите заново»
-                      if (f.refsBroken > 0) ...[
-                        const SizedBox(width: 2),
-                        BsIconView(
-                          BsIcons.unlinkPattern,
-                          size: 14,
-                          color: SemanticColors.error,
-                        ),
-                      ],
-                      if (showName) ...[
-                        const SizedBox(width: 6),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: c.renaming == f.id ? 160 : 220,
-                          ),
-                          child: IntrinsicWidth(
-                            child: EditableName(
-                              text: f.name,
-                              editing: c.renaming == f.id,
-                              onStartEdit: () => c.startRename(f.id),
-                              onSubmit: (v) => c.finishRename(f.id, v),
-                              onCancel: c.cancelRename,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: p.text,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
               ),

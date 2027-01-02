@@ -3,7 +3,21 @@ import 'package:material_ui/material_ui.dart';
 
 import 'bs_icons.dart';
 
-export 'package:glass_ui/glass_ui.dart' show GlassDialog;
+/// Диалог библиотеки с бликом по кромке, как у панелей и кнопок.
+class GlassDialog extends ui.GlassDialog {
+  const GlassDialog({
+    super.key,
+    super.title,
+    super.content,
+    super.children,
+    super.actions,
+    super.contentPadding,
+    super.insetPadding,
+    super.maxWidth,
+    super.scrollable,
+    super.backgroundColor,
+  }) : super(rim: true);
+}
 
 /// Пункт стеклянного меню.
 class GlassMenuItem<T> {
@@ -41,20 +55,26 @@ Future<T?> showGlassMenu<T>(
   Offset global,
   List<GlassMenuItem<T>> items, {
   double width = 248,
-}) => ui.showGlassMenu<T>(context, global, [
-  for (final it in items)
-    it.value == null
-        ? ui.GlassMenuItem<T>.header(it.label, iconBuilder: _icon(it.icon))
-        : ui.GlassMenuItem<T>(
-            value: it.value,
-            label: it.label,
-            iconBuilder: _icon(it.icon),
-            checkIcon: _icon(BsIcons.apply),
-            danger: it.danger,
-            enabled: it.enabled,
-            checked: it.checked,
-          ),
-], width: width);
+}) => ui.showGlassMenu<T>(
+  context,
+  global,
+  [
+    for (final it in items)
+      it.value == null
+          ? ui.GlassMenuItem<T>.header(it.label, iconBuilder: _icon(it.icon))
+          : ui.GlassMenuItem<T>(
+              value: it.value,
+              label: it.label,
+              iconBuilder: _icon(it.icon),
+              checkIcon: _icon(BsIcons.apply),
+              danger: it.danger,
+              enabled: it.enabled,
+              checked: it.checked,
+            ),
+  ],
+  width: width,
+  rim: true,
+);
 
 ui.GlassIconBuilder? _icon(BsIcon? icon) => icon == null
     ? null
